@@ -1,0 +1,159 @@
+{
+  "entities": {
+    "Sneaker": {
+      "title": "Sneaker",
+      "description": "Catalog footwear product with Colombian size availability and pricing in COP.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "sku": { "type": "string", "maxLength": 64 },
+        "brand": { "type": "string", "maxLength": 120 },
+        "edition": { "type": "string", "maxLength": 120 },
+        "name": { "type": "string", "maxLength": 160 },
+        "category": {
+          "type": "string",
+          "enum": ["Drop Limitado", "Running", "Baloncesto", "Trail", "Archivo"]
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["Hombre", "Mujer", "Unisex"]
+        },
+        "priceCop": { "type": "number" },
+        "originalPriceCop": { "type": "number" },
+        "discountPercent": { "type": "number" },
+        "isNew": { "type": "boolean" },
+        "isBestSeller": { "type": "boolean" },
+        "isOffer": { "type": "boolean" },
+        "image": { "type": "string", "maxLength": 1024 },
+        "colorway": { "type": "string", "maxLength": 160 },
+        "badge": { "type": "string", "maxLength": 40 },
+        "releaseDate": { "type": "string", "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "sizes": { "type": "array" },
+        "specs": { "type": "array" }
+      },
+      "required": ["id", "sku", "brand", "name", "category", "gender", "priceCop", "image", "description", "sizes"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer checkout or in-store Granada POS order.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "customerName": { "type": "string", "maxLength": 160 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "city": { "type": "string", "maxLength": 80 },
+        "address": { "type": "string", "maxLength": 240 },
+        "deliveryMethod": {
+          "type": "string",
+          "enum": ["cali-same-day", "national-express", "granada-pickup"]
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["nequi-pse", "card", "contraentrega"]
+        },
+        "items": { "type": "array" },
+        "subtotalCop": { "type": "number" },
+        "discountCop": { "type": "number" },
+        "shippingCop": { "type": "number" },
+        "totalCop": { "type": "number" },
+        "status": { "type": "string", "maxLength": 80 }
+      },
+      "required": ["id", "createdAt", "customerName", "city", "address", "deliveryMethod", "paymentMethod", "items", "totalCop", "status"]
+    },
+    "DropReservation": {
+      "title": "DropReservation",
+      "description": "Granada boutique VIP drop raffle or private fitting reservation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "fullName": { "type": "string", "maxLength": 160 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "preferredSize": { "type": "string", "maxLength": 16 },
+        "visitType": {
+          "type": "string",
+          "enum": ["Sorteo de Drop", "Prueba Privada en Tienda"]
+        },
+        "dateSlot": { "type": "string", "maxLength": 64 },
+        "status": {
+          "type": "string",
+          "enum": ["Pendiente", "Confirmada", "Asistió", "Cancelada"]
+        }
+      },
+      "required": ["id", "createdAt", "fullName", "email", "phone", "preferredSize", "visitType", "dateSlot"]
+    },
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Global storefront commercial parameters.",
+      "type": "object",
+      "properties": {
+        "freeShippingThresholdCop": { "type": "number" },
+        "promoCode": { "type": "string", "maxLength": 32 },
+        "promoDiscountPercent": { "type": "number" },
+        "topAnnouncement": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["freeShippingThresholdCop", "promoCode", "promoDiscountPercent", "topAnnouncement"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized store administrator entry.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["email", "role"]
+    },
+    "CustomerProfile": {
+      "title": "CustomerProfile",
+      "description": "Private registered storefront customer profile with shipping preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "maxLength": 160 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "city": { "type": "string", "maxLength": 80 },
+        "address": { "type": "string", "maxLength": 240 },
+        "preferredColSize": { "type": "string", "maxLength": 16 },
+        "role": { "type": "string", "enum": ["customer"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "fullName", "email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Sneaker" },
+      "description": "Publicly readable sneaker catalog; writable only by verified admins."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Store orders with PII isolation; readable and updatable by admins or order owner."
+    },
+    "/reservations/{reservationId}": {
+      "schema": { "$ref": "#/entities/DropReservation" },
+      "description": "Granada boutique reservations; readable and manageable by admins or reservation owner."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/StoreSettings" },
+      "description": "Store commercial settings; publicly readable, writable only by admins."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted administrator lookup table."
+    },
+    "/customers/{userId}": {
+      "schema": { "$ref": "#/entities/CustomerProfile" },
+      "description": "Private customer account profile; readable and writable only by the profile owner or admins."
+    }
+  }
+}

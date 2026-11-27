@@ -1,0 +1,1351 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { onAuthStateChanged, User } from 'firebase/auth';
+import { ArrowRight, Check } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AdminAuthGate } from './components/AdminAuthGate';
+import { AdminPanelView, AdminSection } from './components/AdminPanelView';
+import { CartDrawer } from './components/CartDrawer';
+import { CatalogGalleryView } from './components/CatalogGalleryView';
+import { CategorySplitSection } from './components/CategorySplitSection';
+import { FlagshipEditorial } from './components/FlagshipEditorial';
+import { Footer } from './components/Footer';
+import { ActivePage, HeaderChrome, NavHighlight } from './components/HeaderChrome';
+import { HeroDrop } from './components/HeroDrop';
+import { MobileBottomNav } from './components/MobileBottomNav';
+import { OrdersView } from './components/OrdersView';
+import { ProductCard } from './components/ProductCard';
+import { ProductDetailView } from './components/ProductDetailView';
+import { SpecialSaleSection } from './components/SpecialSaleSection';
+import { SpotlightDropSection } from './components/SpotlightDropSection';
+import { TrustAndConciergeSection } from './components/TrustAndConciergeSection';
+import { WishlistDrawer } from './components/WishlistDrawer';
+import { HERO_SNEAKER, SNEAKERS, SPOTLIGHT_SNEAKER } from './data/sneakers';
+import {
+  auth,
+  checkIsAdminUser,
+  deleteProductFromFirestore,
+  deleteReservationFromFirestore,
+  ensureAdminRecordInFirestore,
+  firebaseProjectId,
+  getCustomerProfileFromFirestore,
+  saveCustomerProfileToFirestore,
+  saveOrderToFirestore,
+  saveProductToFirestore,
+  saveReservationToFirestore,
+  saveSettingsToFirestore,
+  seedProductsToFirestore,
+  sendAdminVerificationEmail,
+  signOutFirebase,
+  subscribeCustomerOrders,
+  subscribeCustomerReservations,
+  subscribeOrders,
+  subscribePublicProducts,
+  subscribeReservations,
+  subscribeStoreSettings,
+  testFirestoreConnection,
+  updateOrderStatusInFirestore,
+  updateReservationStatusInFirestore,
+  verifyFirestoreProductsAccess,
+} from './lib/firebase';
+import {
+  CartItem,
+  CustomerProfile,
+  DropReservation,
+  GenderFilter,
+  Order,
+  OrderStatus,
+  ReservationStatus,
+  Sneaker,
+  SneakerCategory,
+  SortOption,
+  StoreSettings,
+  UsSize,
+} from './types/store';
+import { FREE_SHIPPING_THRESHOLD_COP } from './utils/formatters';
+
+type FeaturedTab = 'TODOS' | 'LANZAMIENTOS' | 'MÁS VENDIDOS' | 'RETRO ARCHIVO' | 'RUNNING URBANO';
+
+const FEATURED_TABS: FeaturedTab[] = [
+  'TODOS',
+  'LANZAMIENTOS',
+  'MÁS VENDIDOS',
+  'RETRO ARCHIVO',
+  'RUNNING URBANO',
+];
+
+const DEFAULT_STORE_SETTINGS: StoreSettings = {
+  freeShippingThresholdCop: FREE_SHIPPING_THRESHOLD_COP,
+  promoCode: 'CALI10',
+  promoDiscountPercent: 10,
+  topAnnouncement: 'ENVÍOS SEGUROS A TODA COLOMBIA',
+};
+
+function loadStorage<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function isAdminUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.location.hash === '#admin' ||
+    window.location.pathname === '/admin'
+  );
+}
+
+export default function App() {
+  const [activePage, setActivePage] = useState<ActivePage>(() =>
+    isAdminUrl() ? 'admin' : 'storefront'
+  );
+  const [previousPage, setPreviousPage] = useState<'storefront' | 'catalog'>('storefront');
+  const [activeNav, setActiveNav] = useState<NavHighlight>(() =>
+    isAdminUrl() ? 'admin' : 'inicio'
+  );
+  const [selectedSneaker, setSelectedSneaker] = useState<Sneaker>(HERO_SNEAKER);
+
+  const [products, setProducts] = useState<Sneaker[]>(() => {
+    const stored = loadStorage<Sneaker[]>('wtc_products_v1', SNEAKERS);
+    const storedIds = new Set(stored.map((p) => p.id));
+    const missingHero = SNEAKERS.filter((p) => p.id === HERO_SNEAKER.id && !storedIds.has(p.id));
+    return missingHero.length > 0 ? [...stored, ...missingHero] : stored;
+  });
+  const [storeSettings, setStoreSettings] = useState<StoreSettings>(() =>
+    loadStorage('wtc_settings_v1', DEFAULT_STORE_SETTINGS)
+  );
+
+  const [featuredTab, setFeaturedTab] = useState<FeaturedTab>('TODOS');
+  const [genderFilter, setGenderFilter] = useState<GenderFilter>('Todos');
+  const [collectionMode, setCollectionMode] = useState<'all' | 'nuevos' | 'ofertas'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'Todos' | SneakerCategory>('Todos');
+  const [selectedColSize, setSelectedColSize] = useState<string | null>(null);
+  const [immediateStockOnly, setImmediateStockOnly] = useState(false);
+  const [offersOnly, setOffersOnly] = useState(false);
+  const [sortOption, setSortOption] = useState<SortOption>('featured');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const [cart, setCart] = useState<CartItem[]>(() => loadStorage('wtc_cart', []));
+  const [wishlistIds, setWishlistIds] = useState<string[]>(() =>
+    loadStorage('wtc_wishlist', ['air-street-cali-neon-90', 'vanguard-runner-pro-x'])
+  );
+  const [orders, setOrders] = useState<Order[]>(() => loadStorage('wtc_orders', []));
+  const [reservations, setReservations] = useState<DropReservation[]>(() =>
+    loadStorage('wtc_rsvps', [])
+  );
+
+  const [bagOpen, setBagOpen] = useState(false);
+  const [wishlistOpen, setWishlistOpen] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [emailVerifiedState, setEmailVerifiedState] = useState(false);
+  const [isAdminUser, setIsAdminUser] = useState(false);
+  const [customerProfile, setCustomerProfile] = useState<CustomerProfile | null>(null);
+  const [firestoreSyncError, setFirestoreSyncError] = useState<string | null>(null);
+  const [syncNonce, setSyncNonce] = useState(0);
+  const [cloudProductIds, setCloudProductIds] = useState<Set<string>>(() => new Set());
+  const [cloudProductsLoaded, setCloudProductsLoaded] = useState(false);
+  const autoSeedAttemptedRef = useRef(false);
+  const [requestedAdminNav, setRequestedAdminNav] = useState<{
+    section: AdminSection;
+    openNewProduct?: boolean;
+    nonce: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      if (isAdminUrl()) {
+        setActivePage('admin');
+        setActiveNav('admin');
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    void testFirestoreConnection();
+
+    const unsubAuth = onAuthStateChanged(auth, async (user) => {
+      setFirebaseUser(user);
+      setEmailVerifiedState(Boolean(user?.emailVerified));
+      if (user) {
+        const adminOk = await checkIsAdminUser(user);
+        setIsAdminUser(adminOk);
+        if (adminOk) {
+          await ensureAdminRecordInFirestore(user);
+        }
+
+        const localProfile = loadStorage<CustomerProfile | null>(
+          `wtc_customer_profile_${user.uid}`,
+          null
+        );
+        const { profile: cloudProfile, permissionDenied } =
+          await getCustomerProfileFromFirestore(user.uid);
+        if (cloudProfile) {
+          setCustomerProfile(cloudProfile);
+          try {
+            localStorage.setItem(
+              `wtc_customer_profile_${user.uid}`,
+              JSON.stringify(cloudProfile)
+            );
+          } catch {
+            // Ignore storage quota errors
+          }
+        } else if (localProfile) {
+          setCustomerProfile(localProfile);
+        } else {
+          const initialProfile: CustomerProfile = {
+            uid: user.uid,
+            fullName: user.displayName || user.email?.split('@')[0] || 'Cliente WORLDTENNISCALI',
+            email: user.email || '',
+            phone: '',
+            city: 'Cali',
+            address: '',
+            preferredColSize: '41',
+            role: 'customer',
+            createdAt: new Date().toISOString(),
+          };
+          setCustomerProfile(initialProfile);
+          try {
+            localStorage.setItem(
+              `wtc_customer_profile_${user.uid}`,
+              JSON.stringify(initialProfile)
+            );
+          } catch {
+            // Ignore storage quota errors
+          }
+          if (!permissionDenied) {
+            void saveCustomerProfileToFirestore(initialProfile).catch(() => {});
+          }
+        }
+      } else {
+        setIsAdminUser(false);
+        setCustomerProfile(null);
+        setEmailVerifiedState(false);
+      }
+      setAuthReady(true);
+    });
+
+    return () => {
+      window.removeEventListener('hashchange', onHashChange);
+      unsubAuth();
+    };
+  }, []);
+
+  useEffect(() => {
+    const unsubProducts = subscribePublicProducts(
+      (cloudProducts) => {
+        setCloudProductIds(new Set(cloudProducts.map((p) => p.id)));
+        setCloudProductsLoaded(true);
+        if (cloudProducts.length > 0) {
+          setProducts(cloudProducts);
+        }
+        setFirestoreSyncError(null);
+      },
+      (err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes('permission') || msg.includes('Missing or insufficient')) {
+          setFirestoreSyncError(
+            'Permisos de Firestore pendientes para lectura de catálogo y pedidos'
+          );
+        }
+      }
+    );
+
+    const unsubSettings = subscribeStoreSettings(
+      (cloudSettings) => {
+        if (cloudSettings) {
+          setStoreSettings(cloudSettings);
+        }
+      },
+      () => {
+        // Mantiene configuración local hasta sincronizar reglas
+      }
+    );
+
+    return () => {
+      unsubProducts();
+      unsubSettings();
+    };
+  }, [syncNonce]);
+
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !isAdminUser || !emailVerifiedState) return;
+    if (!cloudProductsLoaded || cloudProductIds.size > 0 || autoSeedAttemptedRef.current) return;
+
+    autoSeedAttemptedRef.current = true;
+    const initialToSeed = SNEAKERS.reduce<Sneaker[]>(
+      (acc, item) => (acc.some((x) => x.id === item.id) ? acc : [...acc, item]),
+      [...products]
+    );
+    void seedProductsToFirestore(initialToSeed)
+      .then(() => {
+        setFirestoreSyncError(null);
+        showToast(`${initialToSeed.length} productos de la página agregados a Firebase`);
+      })
+      .catch((err) => {
+        setFirestoreSyncError(err instanceof Error ? err.message : String(err));
+      });
+  }, [authReady, firebaseUser, isAdminUser, emailVerifiedState, cloudProductsLoaded, cloudProductIds, products]);
+
+  useEffect(() => {
+    if (!authReady || !firebaseUser) return;
+
+    if (isAdminUser) {
+      const unsubOrders = subscribeOrders(
+        (cloudOrders) => {
+          setOrders(cloudOrders);
+          setFirestoreSyncError(null);
+        },
+        (err) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          const isPerm = msg.includes('permission') || msg.includes('Missing or insufficient');
+          if (isPerm && !emailVerifiedState) {
+            setFirestoreSyncError(
+              'Verifica tu correo o inicia sesión con Google para activar los permisos de administrador en Firestore'
+            );
+          } else {
+            setFirestoreSyncError(
+              isPerm
+                ? 'Permisos de Firestore pendientes para lectura de pedidos'
+                : msg
+            );
+          }
+        }
+      );
+
+      const unsubReservations = subscribeReservations(
+        (cloudReservations) => {
+          setReservations(cloudReservations);
+        },
+        () => {
+          // Error capturado en el estado de sincronización
+        }
+      );
+
+      return () => {
+        unsubOrders();
+        unsubReservations();
+      };
+    }
+
+    const unsubCustomerOrders = subscribeCustomerOrders(
+      firebaseUser.uid,
+      (cloudOrders) => {
+        setOrders((prev) => {
+          const byId = new Map<string, Order>();
+          cloudOrders.forEach((o) => byId.set(o.id, o));
+          prev.forEach((o) => {
+            if (!byId.has(o.id)) byId.set(o.id, o);
+          });
+          return Array.from(byId.values());
+        });
+      },
+      () => {
+        // Mantiene respaldo local si las reglas aún no están publicadas
+      }
+    );
+
+    const unsubCustomerReservations = subscribeCustomerReservations(
+      firebaseUser.uid,
+      (cloudRes) => {
+        setReservations((prev) => {
+          const byId = new Map<string, DropReservation>();
+          cloudRes.forEach((r) => byId.set(r.id, r));
+          prev.forEach((r) => {
+            if (!byId.has(r.id)) byId.set(r.id, r);
+          });
+          return Array.from(byId.values());
+        });
+      },
+      () => {
+        // Mantiene respaldo local si las reglas aún no están publicadas
+      }
+    );
+
+    return () => {
+      unsubCustomerOrders();
+      unsubCustomerReservations();
+    };
+  }, [authReady, firebaseUser, isAdminUser, emailVerifiedState, syncNonce]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('wtc_products_v1', JSON.stringify(products));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [products]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('wtc_settings_v1', JSON.stringify(storeSettings));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [storeSettings]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('wtc_cart', JSON.stringify(cart));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [cart]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('wtc_wishlist', JSON.stringify(wishlistIds));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [wishlistIds]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('wtc_orders', JSON.stringify(orders));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [orders]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('wtc_rsvps', JSON.stringify(reservations));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [reservations]);
+
+  const filteredSneakers = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+
+    return products.filter((s) => {
+      if (genderFilter === 'Hombre' && s.gender !== 'Hombre' && s.gender !== 'Unisex') {
+        return false;
+      }
+      if (genderFilter === 'Mujer' && s.gender !== 'Mujer' && s.gender !== 'Unisex') {
+        return false;
+      }
+      if (collectionMode === 'nuevos' && !s.isNew) return false;
+      if (collectionMode === 'ofertas' && !s.isOffer) return false;
+
+      if (featuredTab === 'LANZAMIENTOS' && !s.isNew) return false;
+      if (featuredTab === 'MÁS VENDIDOS' && !s.isBestSeller) return false;
+      if (featuredTab === 'RETRO ARCHIVO' && s.category !== 'Archivo' && s.category !== 'Baloncesto') {
+        return false;
+      }
+      if (featuredTab === 'RUNNING URBANO' && s.category !== 'Running' && s.category !== 'Drop Limitado') {
+        return false;
+      }
+
+      if (query) {
+        const haystack = `${s.name} ${s.brand} ${s.edition} ${s.sku} ${s.category} ${s.colorway} ${s.gender}`.toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
+      return true;
+    });
+  }, [products, genderFilter, collectionMode, featuredTab, searchQuery]);
+
+  const displayedProducts =
+    featuredTab === 'TODOS' && genderFilter === 'Todos' && collectionMode === 'all' && !searchQuery
+      ? filteredSneakers.slice(0, 4)
+      : filteredSneakers;
+
+  const catalogSneakers = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+
+    const filtered = products.filter((s) => {
+      if (genderFilter === 'Hombre' && s.gender !== 'Hombre' && s.gender !== 'Unisex') {
+        return false;
+      }
+      if (genderFilter === 'Mujer' && s.gender !== 'Mujer' && s.gender !== 'Unisex') {
+        return false;
+      }
+      if (categoryFilter !== 'Todos' && s.category !== categoryFilter) {
+        return false;
+      }
+      if (collectionMode === 'nuevos' && !s.isNew) {
+        return false;
+      }
+      if ((offersOnly || collectionMode === 'ofertas') && !s.isOffer) {
+        return false;
+      }
+      if (selectedColSize) {
+        const hasColSize = s.sizes.some((sz) => sz.colSize === selectedColSize && sz.inStock);
+        if (!hasColSize) return false;
+      }
+      if (immediateStockOnly) {
+        const inStockPairs = s.sizes.filter((sz) => sz.inStock).length;
+        if (inStockPairs === 0) return false;
+      }
+      if (query) {
+        const haystack = `${s.name} ${s.brand} ${s.edition} ${s.sku} ${s.category} ${s.colorway} ${s.gender}`.toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
+      return true;
+    });
+
+    if (sortOption === 'price-asc') {
+      return [...filtered].sort((a, b) => a.priceCop - b.priceCop);
+    }
+    if (sortOption === 'price-desc') {
+      return [...filtered].sort((a, b) => b.priceCop - a.priceCop);
+    }
+    return filtered;
+  }, [
+    products,
+    genderFilter,
+    categoryFilter,
+    collectionMode,
+    offersOnly,
+    selectedColSize,
+    immediateStockOnly,
+    searchQuery,
+    sortOption,
+  ]);
+
+  const catalogTitle = useMemo(() => {
+    if (offersOnly || collectionMode === 'ofertas') return 'OFERTAS';
+    if (collectionMode === 'nuevos') return 'LANZAMIENTOS';
+    if (genderFilter === 'Hombre') return 'HOMBRE';
+    if (genderFilter === 'Mujer') return 'MUJER';
+    return 'CATÁLOGO';
+  }, [genderFilter, collectionMode, offersOnly]);
+
+  const saleSneakers = useMemo(
+    () => products.filter((s) => s.isOffer).slice(0, 3),
+    [products]
+  );
+
+  const wishlistSneakers = useMemo(
+    () =>
+      [HERO_SNEAKER, ...products].filter(
+        (s, idx, arr) =>
+          wishlistIds.includes(s.id) && arr.findIndex((item) => item.id === s.id) === idx
+      ),
+    [products, wishlistIds]
+  );
+
+  const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    window.setTimeout(() => {
+      setToastMessage((prev) => (prev === msg ? null : prev));
+    }, 2800);
+  };
+
+  const handleToggleWishlist = (sneakerId: string) => {
+    setWishlistIds((prev) => {
+      const exists = prev.includes(sneakerId);
+      const next = exists ? prev.filter((id) => id !== sneakerId) : [...prev, sneakerId];
+      showToast(exists ? 'Eliminado de favoritos' : 'Guardado en favoritos');
+      return next;
+    });
+  };
+
+  const handleAddToBag = (sneaker: Sneaker, size: UsSize, _openDrawer = true) => {
+    setCart((prev) => {
+      const existing = prev.find(
+        (item) => item.sneaker.id === sneaker.id && item.size === size
+      );
+      if (existing) {
+        return prev.map((item) =>
+          item.sneaker.id === sneaker.id && item.size === size
+            ? { ...item, quantity: item.quantity + 1 }
+            : item
+        );
+      }
+      return [...prev, { sneaker, size, quantity: 1 }];
+    });
+
+    setToastMessage(null);
+    setWishlistOpen(false);
+    setBagOpen(true);
+  };
+
+  const handleUpdateQty = (sneakerId: string, size: UsSize, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((item) =>
+          item.sneaker.id === sneakerId && item.size === size
+            ? { ...item, quantity: item.quantity + delta }
+            : item
+        )
+        .filter((item) => item.quantity > 0)
+    );
+  };
+
+  const handleRemoveItem = (sneakerId: string, size: UsSize) => {
+    setCart((prev) =>
+      prev.filter((item) => !(item.sneaker.id === sneakerId && item.size === size))
+    );
+  };
+
+  const scrollToSection = (sectionId?: string) => {
+    window.setTimeout(() => {
+      if (sectionId) {
+        const el = document.getElementById(sectionId);
+        el?.scrollIntoView({ behavior: 'smooth' });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }, 40);
+  };
+
+  const handleResetCatalogFilters = () => {
+    setGenderFilter('Todos');
+    setCategoryFilter('Todos');
+    setSelectedColSize(null);
+    setImmediateStockOnly(false);
+    setOffersOnly(false);
+    setCollectionMode('all');
+    setSortOption('featured');
+    setSearchQuery('');
+  };
+
+  const formatSyncError = (err: unknown): string => {
+    const raw = err instanceof Error ? err.message : String(err);
+    if (raw.includes('permission') || raw.includes('Missing or insufficient')) {
+      return !emailVerifiedState
+        ? 'Verifica tu correo o inicia sesión con Google para habilitar escrituras en Firestore'
+        : 'Permisos de Firestore pendientes en la nube';
+    }
+    return raw;
+  };
+
+  const handleSaveProduct = async (product: Sneaker, isNew: boolean) => {
+    setProducts((prev) =>
+      isNew ? [product, ...prev] : prev.map((p) => (p.id === product.id ? product : p))
+    );
+    if (selectedSneaker.id === product.id) {
+      setSelectedSneaker(product);
+    }
+    try {
+      await saveProductToFirestore(product);
+      setCloudProductIds((prev) => {
+        const next = new Set(prev);
+        next.add(product.id);
+        return next;
+      });
+      setFirestoreSyncError(null);
+      showToast(
+        isNew
+          ? `${product.name} guardado en Firebase`
+          : `${product.name} actualizado en Firebase`
+      );
+    } catch (err) {
+      setFirestoreSyncError(formatSyncError(err));
+      showToast(
+        `${product.name} guardado solo localmente — publica firestore.rules en Firebase Console`
+      );
+    }
+  };
+
+  const handleDeleteProduct = async (productId: string) => {
+    setProducts((prev) => prev.filter((p) => p.id !== productId));
+    setWishlistIds((prev) => prev.filter((id) => id !== productId));
+    try {
+      await deleteProductFromFirestore(productId);
+      setCloudProductIds((prev) => {
+        const next = new Set(prev);
+        next.delete(productId);
+        return next;
+      });
+      setFirestoreSyncError(null);
+      showToast('Producto eliminado de Firebase');
+    } catch (err) {
+      setFirestoreSyncError(formatSyncError(err));
+      showToast('Eliminado solo localmente — permisos de Firestore pendientes');
+    }
+  };
+
+  const handleToggleProductSize = async (productId: string, colSize: string) => {
+    let updated: Sneaker | undefined;
+    setProducts((prev) =>
+      prev.map((p) => {
+        if (p.id !== productId) return p;
+        updated = {
+          ...p,
+          sizes: p.sizes.map((sz) =>
+            sz.colSize === colSize ? { ...sz, inStock: !sz.inStock } : sz
+          ),
+        };
+        return updated;
+      })
+    );
+    if (updated) {
+      try {
+        await saveProductToFirestore(updated);
+        setFirestoreSyncError(null);
+      } catch (err) {
+        setFirestoreSyncError(formatSyncError(err));
+      }
+    }
+  };
+
+  const handleResetCatalog = async () => {
+    setProducts(SNEAKERS);
+    try {
+      await seedProductsToFirestore(SNEAKERS);
+      setCloudProductIds(new Set(SNEAKERS.map((p) => p.id)));
+      setFirestoreSyncError(null);
+      showToast('Catálogo base restaurado en Firebase');
+    } catch (err) {
+      setFirestoreSyncError(formatSyncError(err));
+      showToast('Catálogo restaurado solo localmente — publica firestore.rules');
+    }
+  };
+
+  const handleSyncCatalogToCloud = async () => {
+    const merged = SNEAKERS.reduce<Sneaker[]>(
+      (acc, item) => (acc.some((x) => x.id === item.id) ? acc : [...acc, item]),
+      [...products]
+    );
+    try {
+      await seedProductsToFirestore(merged);
+      await saveSettingsToFirestore(storeSettings);
+      setProducts(merged);
+      setCloudProductIds(new Set(merged.map((p) => p.id)));
+      setFirestoreSyncError(null);
+      showToast(`Catálogo (${merged.length} modelos) guardado en Firebase`);
+    } catch (err) {
+      setFirestoreSyncError(formatSyncError(err));
+      showToast('No se pudo escribir en Firestore: revisa reglas en Firebase Console');
+    }
+  };
+
+  const handleAddMissingPageProductsToCloud = async () => {
+    const missingFromCloud = SNEAKERS.filter((p) => !cloudProductIds.has(p.id));
+    if (missingFromCloud.length === 0) {
+      showToast('Todos los productos de la página ya están en Firebase');
+      return;
+    }
+    try {
+      await seedProductsToFirestore(missingFromCloud);
+      setCloudProductIds((prev) => {
+        const next = new Set(prev);
+        missingFromCloud.forEach((p) => next.add(p.id));
+        return next;
+      });
+      setFirestoreSyncError(null);
+      showToast(`${missingFromCloud.length} productos de la página agregados a Firebase`);
+    } catch (err) {
+      setFirestoreSyncError(formatSyncError(err));
+      showToast('No se pudieron subir a Firebase: revisa reglas en Firebase Console');
+    }
+  };
+
+  const handlePlaceOrder = async (order: Order) => {
+    setOrders((prev) => [order, ...prev]);
+    try {
+      await saveOrderToFirestore(order);
+    } catch {
+      // Mantiene respaldo local si el cliente aún no tiene sesión o reglas activas
+    }
+  };
+
+  const handleUpdateOrderStatus = async (orderId: string, status: OrderStatus) => {
+    setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status } : o)));
+    showToast(`Pedido #${orderId} actualizado`);
+    try {
+      await updateOrderStatusInFirestore(orderId, status);
+      setFirestoreSyncError(null);
+    } catch (err) {
+      setFirestoreSyncError(formatSyncError(err));
+    }
+  };
+
+  const handleCreateReservation = async (rsvp: DropReservation) => {
+    setReservations((prev) => [rsvp, ...prev]);
+    try {
+      await saveReservationToFirestore(rsvp);
+    } catch {
+      // Respaldo local
+    }
+  };
+
+  const handleUpdateReservationStatus = async (
+    reservationId: string,
+    status: ReservationStatus
+  ) => {
+    setReservations((prev) =>
+      prev.map((r) => (r.id === reservationId ? { ...r, status } : r))
+    );
+    showToast(`Reserva ${reservationId}: ${status}`);
+    try {
+      await updateReservationStatusInFirestore(reservationId, status);
+      setFirestoreSyncError(null);
+    } catch (err) {
+      setFirestoreSyncError(formatSyncError(err));
+    }
+  };
+
+  const handleDeleteReservation = async (reservationId: string) => {
+    setReservations((prev) => prev.filter((r) => r.id !== reservationId));
+    showToast('Reserva eliminada');
+    try {
+      await deleteReservationFromFirestore(reservationId);
+      setFirestoreSyncError(null);
+    } catch (err) {
+      setFirestoreSyncError(formatSyncError(err));
+    }
+  };
+
+  const handleSaveStoreSettings = async (next: StoreSettings) => {
+    setStoreSettings(next);
+    showToast('Configuración guardada');
+    try {
+      await saveSettingsToFirestore(next);
+      setFirestoreSyncError(null);
+    } catch (err) {
+      setFirestoreSyncError(formatSyncError(err));
+    }
+  };
+
+  const handleSaveCustomerProfile = (profile: CustomerProfile) => {
+    setCustomerProfile(profile);
+    try {
+      localStorage.setItem(
+        `wtc_customer_profile_${profile.uid}`,
+        JSON.stringify(profile)
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+    void saveCustomerProfileToFirestore(profile).catch(() => {});
+  };
+
+  const customerInitials = useMemo(() => {
+    if (!firebaseUser) return null;
+    const baseName = customerProfile?.fullName || firebaseUser.displayName || firebaseUser.email || '';
+    const parts = baseName.trim().split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+    }
+    return baseName.slice(0, 2).toUpperCase() || 'CL';
+  }, [firebaseUser, customerProfile]);
+
+  const handleOpenAdminSection = (section: AdminSection, openNewProduct = false) => {
+    setRequestedAdminNav({ section, openNewProduct, nonce: Date.now() });
+    setActiveNav('admin');
+    setActivePage('admin');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSelectNav = (nav: NavHighlight) => {
+    setActiveNav(nav);
+    if (nav === 'admin') {
+      setActivePage('admin');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (typeof window !== 'undefined' && (window.location.hash === '#admin' || window.location.pathname === '/admin')) {
+      window.history.replaceState(null, '', window.location.pathname === '/admin' ? '/' : window.location.pathname + window.location.search);
+    }
+    if (nav === 'pedidos') {
+      setActivePage('orders');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    if (nav === 'inicio') {
+      setActivePage('storefront');
+      setGenderFilter('Todos');
+      setCategoryFilter('Todos');
+      setSelectedColSize(null);
+      setImmediateStockOnly(false);
+      setOffersOnly(false);
+      setCollectionMode('all');
+      setFeaturedTab('TODOS');
+      scrollToSection();
+      return;
+    }
+
+    const wasCatalog = activePage === 'catalog';
+    setActivePage('catalog');
+    setCategoryFilter('Todos');
+    setSelectedColSize(null);
+    setImmediateStockOnly(false);
+    setFeaturedTab('TODOS');
+
+    if (nav === 'hombre') {
+      setGenderFilter('Hombre');
+      setCollectionMode('all');
+      setOffersOnly(false);
+    } else if (nav === 'mujer') {
+      setGenderFilter('Mujer');
+      setCollectionMode('all');
+      setOffersOnly(false);
+    } else if (nav === 'nuevos') {
+      setGenderFilter('Todos');
+      setCollectionMode('nuevos');
+      setOffersOnly(false);
+    } else if (nav === 'ofertas') {
+      setGenderFilter('Todos');
+      setCollectionMode('ofertas');
+      setOffersOnly(true);
+    } else {
+      setGenderFilter('Todos');
+      setCollectionMode('all');
+      setOffersOnly(false);
+    }
+
+    if (!wasCatalog) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleShopGender = (gender: 'Hombre' | 'Mujer') => {
+    setActivePage('catalog');
+    setActiveNav(gender === 'Hombre' ? 'hombre' : 'mujer');
+    setGenderFilter(gender);
+    setCategoryFilter('Todos');
+    setSelectedColSize(null);
+    setImmediateStockOnly(false);
+    setOffersOnly(false);
+    setCollectionMode('all');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleNavigateHome = (sectionId?: string) => {
+    if (sectionId === 'catalog') {
+      handleSelectNav('colecciones');
+      return;
+    }
+    setActivePage('storefront');
+    setActiveNav('inicio');
+    scrollToSection(sectionId);
+  };
+
+  const handleSelectSneaker = (sneaker: Sneaker) => {
+    if (activePage === 'catalog' || activePage === 'storefront') {
+      setPreviousPage(activePage);
+    }
+    setSelectedSneaker(sneaker);
+    setActivePage('detail');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const relatedSneakers = useMemo(
+    () => products.filter((s) => s.id !== selectedSneaker.id).slice(0, 3),
+    [products, selectedSneaker]
+  );
+
+  const heroSneaker = useMemo(
+    () => products.find((p) => p.id === HERO_SNEAKER.id) ?? HERO_SNEAKER,
+    [products]
+  );
+
+  const spotlightSneaker = useMemo(
+    () => products.find((p) => p.id === SPOTLIGHT_SNEAKER.id) ?? SPOTLIGHT_SNEAKER,
+    [products]
+  );
+
+  const missingPageProductsCount = useMemo(
+    () => SNEAKERS.filter((p) => !cloudProductIds.has(p.id)).length,
+    [cloudProductIds]
+  );
+
+  return (
+    <div
+      className={
+        activePage === 'admin'
+          ? 'min-h-screen flex flex-col bg-[#F5F5F5] text-black'
+          : 'min-h-screen flex flex-col bg-white text-black pb-12 md:pb-0'
+      }
+    >
+      {activePage !== 'admin' && (
+        <div className={activePage === 'detail' ? 'hidden lg:block' : ''}>
+          <HeaderChrome
+            activePage={activePage}
+            activeNav={activeNav}
+            cartCount={cartCount}
+            wishlistCount={wishlistIds.length}
+            searchQuery={searchQuery}
+            topAnnouncement={storeSettings.topAnnouncement}
+            customerInitials={customerInitials}
+            onSearchChange={setSearchQuery}
+            onSelectNav={handleSelectNav}
+            onOpenWishlist={() => setWishlistOpen(true)}
+            onOpenBag={() => setBagOpen(true)}
+          />
+        </div>
+      )}
+
+      <main className="flex-1">
+        {activePage === 'detail' ? (
+          <ProductDetailView
+            key={selectedSneaker.id}
+            sneaker={selectedSneaker}
+            relatedSneakers={relatedSneakers}
+            isWishlisted={wishlistIds.includes(selectedSneaker.id)}
+            cartCount={cartCount}
+            onToggleWishlist={handleToggleWishlist}
+            onBack={() => {
+              setActivePage(previousPage);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onSelectSneaker={handleSelectSneaker}
+            onAddToBag={handleAddToBag}
+            onOpenBag={() => setBagOpen(true)}
+            onOpenOrders={() => handleSelectNav('pedidos')}
+          />
+        ) : activePage === 'catalog' ? (
+          <CatalogGalleryView
+            title={catalogTitle}
+            sneakers={catalogSneakers}
+            totalCatalogCount={products.length}
+            genderFilter={genderFilter}
+            categoryFilter={categoryFilter}
+            selectedColSize={selectedColSize}
+            immediateStockOnly={immediateStockOnly}
+            offersOnly={offersOnly}
+            sortOption={sortOption}
+            wishlistIds={wishlistIds}
+            freeShippingThresholdCop={storeSettings.freeShippingThresholdCop}
+            onChangeGender={(g) => {
+              setGenderFilter(g);
+              setActiveNav(g === 'Hombre' ? 'hombre' : g === 'Mujer' ? 'mujer' : 'colecciones');
+            }}
+            onChangeCategory={setCategoryFilter}
+            onChangeColSize={setSelectedColSize}
+            onToggleImmediateStock={() => setImmediateStockOnly((prev) => !prev)}
+            onToggleOffersOnly={() => {
+              setOffersOnly((prev) => !prev);
+              setCollectionMode('all');
+            }}
+            onChangeSort={setSortOption}
+            onResetAllFilters={handleResetCatalogFilters}
+            onToggleWishlist={handleToggleWishlist}
+            onSelectSneaker={handleSelectSneaker}
+            onQuickBuy={(s, size) => handleAddToBag(s, size, true)}
+          />
+        ) : activePage === 'admin' ? (
+          !authReady || !firebaseUser || !isAdminUser ? (
+            <AdminAuthGate
+              authReady={authReady}
+              user={firebaseUser}
+              isAdmin={isAdminUser}
+              onBackToStore={() => handleSelectNav('inicio')}
+            />
+          ) : (
+            <AdminPanelView
+              products={products}
+              orders={orders}
+              reservations={reservations}
+              settings={storeSettings}
+              adminEmail={firebaseUser.email ?? 'admin@worldtenniscali.co'}
+              emailVerified={emailVerifiedState}
+              firebaseProjectId={firebaseProjectId}
+              firestoreSyncError={firestoreSyncError}
+              cloudProductIds={cloudProductIds}
+              missingPageProductsCount={missingPageProductsCount}
+              onAddMissingPageProductsToCloud={handleAddMissingPageProductsToCloud}
+              onRetryFirestoreSync={async () => {
+                setFirestoreSyncError(null);
+                await firebaseUser.reload().catch(() => {});
+                await firebaseUser.getIdToken(true).catch(() => {});
+                const verifiedNow = Boolean(auth.currentUser?.emailVerified);
+                setEmailVerifiedState(verifiedNow);
+                if (auth.currentUser) {
+                  await ensureAdminRecordInFirestore(auth.currentUser);
+                }
+                const check = await verifyFirestoreProductsAccess();
+                setSyncNonce((n) => n + 1);
+                if (!check.ok) {
+                  setFirestoreSyncError(
+                    check.permissionDenied
+                      ? 'Permisos de Firestore aún pendientes en Firebase Console'
+                      : check.message || 'No se pudo conectar con Firestore'
+                  );
+                  showToast('Firestore sigue bloqueado: publica firestore.rules en Firebase Console');
+                } else {
+                  setFirestoreSyncError(null);
+                  showToast('¡Firestore verificado! Ya puedes guardar productos en la nube');
+                }
+              }}
+              onSendVerification={async () => {
+                try {
+                  await sendAdminVerificationEmail(firebaseUser);
+                  showToast('Correo de verificación enviado');
+                } catch {
+                  showToast('No se pudo reenviar el correo ahora');
+                }
+              }}
+              onSyncCatalogToCloud={handleSyncCatalogToCloud}
+              onSignOut={() => {
+                void signOutFirebase();
+                showToast('Sesión cerrada');
+              }}
+              onSaveProduct={handleSaveProduct}
+              onDeleteProduct={handleDeleteProduct}
+              onToggleProductSize={handleToggleProductSize}
+              onResetCatalog={handleResetCatalog}
+              onUpdateOrderStatus={handleUpdateOrderStatus}
+              onCreateManualOrder={(order) => {
+                void handlePlaceOrder(order);
+                showToast(`Venta #${order.id} registrada`);
+              }}
+              onUpdateReservationStatus={handleUpdateReservationStatus}
+              onDeleteReservation={handleDeleteReservation}
+              onSaveSettings={handleSaveStoreSettings}
+              onResetSettings={() => handleSaveStoreSettings(DEFAULT_STORE_SETTINGS)}
+              requestedNav={requestedAdminNav}
+              onInspectProduct={handleSelectSneaker}
+              onBackToStore={() => handleSelectNav('inicio')}
+            />
+          )
+        ) : activePage === 'orders' ? (
+          <OrdersView
+            orders={orders}
+            reservations={reservations}
+            authReady={authReady}
+            firebaseUser={firebaseUser}
+            isAdminUser={isAdminUser}
+            customerProfile={customerProfile}
+            onSaveCustomerProfile={handleSaveCustomerProfile}
+            onAccountToast={showToast}
+            onBackToStore={() => handleSelectNav('inicio')}
+            onOpenAdminSection={handleOpenAdminSection}
+          />
+        ) : (
+          <>
+            {/* 1. Hero: TU ESTILO. TUS REGLAS. */}
+            <HeroDrop
+              featuredSneaker={heroSneaker}
+              onInspectDrop={handleSelectSneaker}
+              onShopGender={handleShopGender}
+            />
+
+            {/* 2. Categorías Clave / Elige Tu Categoría */}
+            <CategorySplitSection onSelectGender={handleShopGender} />
+
+            {/* 3. Productos Destacados (2 columnas en móvil, 4 en escritorio) */}
+            <section
+              id="catalog"
+              className="bg-white border-b border-[#E5E5E5]"
+            >
+              <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 py-8 md:py-16">
+                {/* Encabezado y Pestañas */}
+                <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 mb-6 md:mb-8">
+                  <div className="flex items-end justify-between gap-4 w-full lg:w-auto">
+                    <div>
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="hidden md:inline text-[10px] font-bold uppercase tracking-[0.12em] text-[#026e00]">
+                          SELECCIÓN SEMANAL
+                        </span>
+                        {(genderFilter !== 'Todos' || collectionMode !== 'all') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setGenderFilter('Todos');
+                              setCollectionMode('all');
+                              setFeaturedTab('TODOS');
+                              setSearchQuery('');
+                            }}
+                            className="text-[10px] font-display font-bold uppercase bg-[#00FF00] text-black px-2 py-0.5 rounded cursor-pointer"
+                          >
+                            {genderFilter !== 'Todos'
+                              ? `Filtro: ${genderFilter} ×`
+                              : collectionMode === 'nuevos'
+                                ? 'Solo Nuevos ×'
+                                : 'Solo Ofertas ×'}
+                          </button>
+                        )}
+                      </div>
+                      <h2 className="font-display text-xl sm:text-3xl lg:text-4xl font-bold uppercase tracking-[-0.03em] text-black">
+                        PRODUCTOS DESTACADOS
+                      </h2>
+                      <p className="md:hidden text-[11px] text-[#707070] mt-0.5">
+                        Stock físico listo para despacho
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSelectNav('colecciones')}
+                      className="md:hidden text-[10px] font-display font-bold uppercase tracking-[0.06em] text-[#026e00] whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      VER TODO &gt;
+                    </button>
+                  </div>
+
+                  {/* Pestañas de Filtro */}
+                  <div
+                    className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0"
+                    role="tablist"
+                    aria-label="Filtrar productos destacados"
+                  >
+                    {FEATURED_TABS.map((tab) => {
+                      const isActive = featuredTab === tab;
+                      return (
+                        <button
+                          key={tab}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          onClick={() => {
+                            setFeaturedTab(tab);
+                            setCollectionMode('all');
+                          }}
+                          className={`h-8 px-3 rounded border text-[10px] font-display font-bold uppercase tracking-[0.06em] transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                            isActive
+                              ? 'border-black bg-black text-white'
+                              : 'border-[#E5E5E5] bg-white text-[#5E5E5E] hover:border-black hover:text-black'
+                          }`}
+                        >
+                          {tab}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Grilla de 2 Columnas Móvil / 4 Columnas Escritorio */}
+                {displayedProducts.length === 0 ? (
+                  <div className="bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg p-12 text-center space-y-4">
+                    <h3 className="font-display text-xl font-bold uppercase">
+                      Ninguna Silueta Coincide Con Tu Filtro
+                    </h3>
+                    <p className="text-xs text-[#707070] max-w-md mx-auto">
+                      Restablece tus filtros activos para explorar toda la selección semanal.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFeaturedTab('TODOS');
+                        setGenderFilter('Todos');
+                        setCollectionMode('all');
+                        setSearchQuery('');
+                      }}
+                      className="h-10 px-5 rounded border-[1.5px] border-black bg-white text-black font-display text-xs font-bold uppercase hover:bg-[#00FF00] cursor-pointer"
+                    >
+                      Limpiar Filtros
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5 lg:gap-6">
+                    {displayedProducts.map((sneaker) => (
+                      <ProductCard
+                        key={sneaker.id}
+                        sneaker={sneaker}
+                        isWishlisted={wishlistIds.includes(sneaker.id)}
+                        onToggleWishlist={handleToggleWishlist}
+                        onSelectSneaker={handleSelectSneaker}
+                        onQuickAdd={(s, size) => handleAddToBag(s, size, true)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* 4. Drop Exclusivo Oscuro: NEXUS PROTO-01 "CALI GREEN" */}
+            <SpotlightDropSection
+              sneaker={spotlightSneaker}
+              onInspect={handleSelectSneaker}
+              onBuyNow={(s) => handleAddToBag(s, 'US 9', true)}
+            />
+
+            {/* 5. Special Sale · Últimos Pares */}
+            <SpecialSaleSection
+              saleSneakers={saleSneakers}
+              onViewAllOffers={() => handleSelectNav('ofertas')}
+              onSelectSneaker={handleSelectSneaker}
+              onQuickAdd={(s, size) => handleAddToBag(s, size, true)}
+            />
+
+            {/* 6. Pilares de Confianza y Sourcing VIP */}
+            <TrustAndConciergeSection
+              onGoToFlagship={() => scrollToSection('flagship')}
+            />
+
+            {/* 7. Editorial Tienda Granada Cali */}
+            <FlagshipEditorial
+              customerProfile={customerProfile}
+              onCreateReservation={handleCreateReservation}
+            />
+          </>
+        )}
+      </main>
+
+      {activePage !== 'admin' && (
+        <Footer
+          onNavigateHome={handleNavigateHome}
+          onOpenOrders={() => handleSelectNav('pedidos')}
+        />
+      )}
+
+      {/* Barra Fija Inferior Móvil (5 pestañas; oculta en PDP y Admin) */}
+      {activePage !== 'detail' && activePage !== 'admin' && (
+        <MobileBottomNav
+          activePage={activePage}
+          activeNav={activeNav}
+          cartCount={cartCount}
+          wishlistCount={wishlistIds.length}
+          onSelectNav={handleSelectNav}
+          onOpenWishlist={() => setWishlistOpen(true)}
+          onOpenBag={() => setBagOpen(true)}
+        />
+      )}
+
+      {/* Cajón Lateral de Favoritos */}
+      <WishlistDrawer
+        isOpen={wishlistOpen}
+        items={wishlistSneakers}
+        onClose={() => setWishlistOpen(false)}
+        onRemove={handleToggleWishlist}
+        onSelectSneaker={handleSelectSneaker}
+      />
+
+      {/* Cajón Lateral de Bolsa y Pago */}
+      <CartDrawer
+        isOpen={bagOpen}
+        items={cart}
+        customerProfile={customerProfile}
+        freeShippingThresholdCop={storeSettings.freeShippingThresholdCop}
+        promoCode={storeSettings.promoCode}
+        promoDiscountPercent={storeSettings.promoDiscountPercent}
+        onClose={() => setBagOpen(false)}
+        onUpdateQty={handleUpdateQty}
+        onRemoveItem={handleRemoveItem}
+        onPlaceOrder={handlePlaceOrder}
+        onClearCart={() => setCart([])}
+        onOpenAccount={() => handleSelectNav('pedidos')}
+        onCustomerRegistered={handleSaveCustomerProfile}
+      />
+
+      {/* Notificación Brutalista */}
+      {toastMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-16 md:bottom-5 right-4 md:right-5 z-50 bg-white border-[1.5px] border-black rounded-lg brutalist-shadow px-4 py-3 flex items-center gap-3 max-w-sm"
+        >
+          <span className="h-5 w-5 rounded bg-[#00FF00] border border-black flex items-center justify-center shrink-0">
+            <Check className="w-3.5 h-3.5 text-black" />
+          </span>
+          <span className="text-xs font-semibold text-black">{toastMessage}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setToastMessage(null);
+              setBagOpen(true);
+            }}
+            className="text-[11px] font-display font-bold uppercase tracking-wider bg-black text-[#00FF00] px-2.5 py-1 rounded inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <span>Bolsa</span>
+            <ArrowRight className="w-3 h-3" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

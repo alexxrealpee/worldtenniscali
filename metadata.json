@@ -1,0 +1,8 @@
+{
+  "name": "CALI SOLE — Editorial Streetwear & Sneaker Flagship",
+  "description": "Ultra-high-contrast editorial sneaker and streetwear flagship destination in Cali, Colombia.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,2455 @@
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CalendarCheck,
+  Check,
+  CloudUpload,
+  Copy,
+  ExternalLink,
+  HardDrive,
+  ImagePlus,
+  Layers,
+  LayoutDashboard,
+  LogOut,
+  Mail,
+  Package,
+  Pencil,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Settings,
+  ShoppingBag,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import firestoreRulesText from '../../firestore.rules?raw';
+import storageRulesText from '../../storage.rules?raw';
+import {
+  deleteStoredProductImage,
+  firebaseStorageBucketUrl,
+  formatFileSize,
+  ImageCompressionStats,
+  listStoredProductImages,
+  StoredMediaItem,
+  uploadProductImageToStorage,
+} from '../lib/firebase';
+import {
+  DeliveryMethod,
+  DropReservation,
+  Order,
+  OrderStatus,
+  PaymentMethod,
+  ReservationStatus,
+  SizeAvailability,
+  Sneaker,
+  SneakerCategory,
+  StoreSettings,
+  UsSize,
+} from '../types/store';
+import { formatCOP, formatCOPNumber, SIZE_CONVERSION } from '../utils/formatters';
+import { ResilientImage } from './ResilientImage';
+
+export type AdminSection = 'resumen' | 'productos' | 'pedidos' | 'reservas' | 'configuracion';
+
+interface AdminPanelViewProps {
+  products: Sneaker[];
+  orders: Order[];
+  reservations: DropReservation[];
+  settings: StoreSettings;
+  adminEmail: string;
+  emailVerified: boolean;
+  firebaseProjectId: string;
+  firestoreSyncError: string | null;
+  cloudProductIds?: Set<string>;
+  missingPageProductsCount?: number;
+  onAddMissingPageProductsToCloud?: () => void;
+  onRetryFirestoreSync?: () => void;
+  onSendVerification: () => void;
+  onSyncCatalogToCloud: () => void;
+  onSignOut: () => void;
+  onSaveProduct: (product: Sneaker, isNew: boolean) => void;
+  onDeleteProduct: (productId: string) => void;
+  onToggleProductSize: (productId: string, colSize: string) => void;
+  onResetCatalog: () => void;
+  onUpdateOrderStatus: (orderId: string, status: OrderStatus) => void;
+  onCreateManualOrder: (order: Order) => void;
+  onUpdateReservationStatus: (reservationId: string, status: ReservationStatus) => void;
+  onDeleteReservation: (reservationId: string) => void;
+  onSaveSettings: (settings: StoreSettings) => void;
+  onResetSettings: () => void;
+  requestedNav?: { section: AdminSection; openNewProduct?: boolean; nonce: number } | null;
+  onInspectProduct: (sneaker: Sneaker) => void;
+  onBackToStore: () => void;
+}
+
+const LOCAL_PRODUCT_IMAGES: { label: string; src: string }[] = [
+  { label: 'Hero Neon Drop', src: '/src/assets/images/hero_sneaker_drop_1795326726653.jpg' },
+  { label: 'Volt Vanguard', src: '/src/assets/images/sneaker_volt_vanguard_1795326726459.jpg' },
+  { label: 'Court Monolith', src: '/src/assets/images/sneaker_court_monolith_1795326726301.jpg' },
+  { label: 'Obsidian Runner', src: '/src/assets/images/sneaker_obsidian_runner_1795326726671.jpg' },
+  { label: 'Carbon Trainer', src: '/src/assets/images/sneaker_carbon_trainer_1795326726623.jpg' },
+  { label: 'Sand Archive', src: '/src/assets/images/sneaker_sand_archive_1795326726649.jpg' },
+  { label: 'Flagship Granada', src: '/src/assets/images/cali_flagship_editorial_1795326726967.jpg' },
+];
+
+const ORDER_STATUS_OPTIONS: OrderStatus[] = [
+  'Confirmado — Preparando Despacho',
+  'Confirmado — Pago Contraentrega',
+  'Empacando en Bodega',
+  'En Ruta Nacional',
+  'Listo para Recoger en Granada',
+  'Entregado',
+  'Cancelado',
+];
+
+const RESERVATION_STATUS_OPTIONS: ReservationStatus[] = [
+  'Pendiente',
+  'Confirmada',
+  'Asistió',
+  'Cancelada',
+];
+
+const CATEGORIES: SneakerCategory[] = [
+  'Drop Limitado',
+  'Running',
+  'Baloncesto',
+  'Trail',
+  'Archivo',
+];
+
+const DEFAULT_SIZE_TEMPLATE: SizeAvailability[] = [
+  { size: 'US 7', colSize: '38', inStock: true },
+  { size: 'US 8', colSize: '39', inStock: true },
+  { size: 'US 8.5', colSize: '40', inStock: true },
+  { size: 'US 9', colSize: '41', inStock: true },
+  { size: 'US 9.5', colSize: '41.5', inStock: true },
+  { size: 'US 10', colSize: '42', inStock: true },
+  { size: 'US 11', colSize: '43', inStock: true },
+  { size: 'US 12', colSize: '44', inStock: false },
+];
+
+const SECTION_LABELS: Record<AdminSection, string> = {
+  resumen: 'Resumen',
+  productos: 'Productos e Inventario',
+  pedidos: 'Pedidos y Ventas',
+  reservas: 'Reservas Granada',
+  configuracion: 'Configuración Tienda',
+};
+
+function createEmptyProduct(): Sneaker {
+  const num = Math.floor(100 + Math.random() * 900);
+  return {
+    id: `custom-sneaker-${Date.now()}`,
+    sku: `WTC-NEW-${num}`,
+    brand: 'WORLDTENNISCALI LAB',
+    edition: 'DROP 2026',
+    name: '',
+    category: 'Drop Limitado',
+    gender: 'Unisex',
+    isNew: true,
+    isBestSeller: false,
+    isOffer: false,
+    priceCop: 599900,
+    image: LOCAL_PRODUCT_IMAGES[0].src,
+    colorway: 'Negro Mate / Volt',
+    badge: 'NUEVO DROP',
+    releaseDate: 'NOV 2026',
+    description:
+      'Silueta de edición limitada verificada en Tienda Granada Cali con materiales técnicos de alto desempeño.',
+    sizes: DEFAULT_SIZE_TEMPLATE.map((s) => ({ ...s })),
+    specs: [
+      { label: 'Capellada', value: 'Malla balística y cuero técnico' },
+      { label: 'Entresuela', value: 'EVA de doble densidad' },
+      { label: 'Disponibilidad', value: 'Bodega Granada Cali' },
+    ],
+  };
+}
+
+export function AdminPanelView({
+  products,
+  orders,
+  reservations,
+  settings,
+  adminEmail,
+  emailVerified,
+  firebaseProjectId,
+  firestoreSyncError,
+  cloudProductIds,
+  missingPageProductsCount = 0,
+  onAddMissingPageProductsToCloud,
+  onRetryFirestoreSync,
+  onSendVerification,
+  onSyncCatalogToCloud,
+  onSignOut,
+  onSaveProduct,
+  onDeleteProduct,
+  onToggleProductSize,
+  onResetCatalog,
+  onUpdateOrderStatus,
+  onCreateManualOrder,
+  onUpdateReservationStatus,
+  onDeleteReservation,
+  onSaveSettings,
+  onResetSettings,
+  requestedNav = null,
+  onInspectProduct,
+  onBackToStore,
+}: AdminPanelViewProps) {
+  const [section, setSection] = useState<AdminSection>(requestedNav?.section ?? 'resumen');
+
+  // Filtros de productos
+  const [productSearch, setProductSearch] = useState('');
+  const [productCategory, setProductCategory] = useState<'Todos' | SneakerCategory>('Todos');
+  const [productGender, setProductGender] = useState<'Todos' | 'Hombre' | 'Mujer' | 'Unisex'>('Todos');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmResetCatalog, setConfirmResetCatalog] = useState(false);
+
+  // Modal de creación / edición de producto
+  const [editingProduct, setEditingProduct] = useState<Sneaker | null>(null);
+  const [isCreatingProduct, setIsCreatingProduct] = useState(false);
+
+  useEffect(() => {
+    if (!requestedNav) return;
+    setSection(requestedNav.section);
+    if (requestedNav.openNewProduct) {
+      setEditingProduct(createEmptyProduct());
+      setIsCreatingProduct(true);
+    }
+  }, [requestedNav]);
+
+  // Filtros de pedidos
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderStatusTab, setOrderStatusTab] = useState<'todos' | 'activos' | 'entregados' | 'cancelados'>('todos');
+
+  // Modal de venta manual POS
+  const [posModalOpen, setPosModalOpen] = useState(false);
+  const [posCustomerName, setPosCustomerName] = useState('');
+  const [posPhone, setPosPhone] = useState('');
+  const [posCity, setPosCity] = useState('Cali');
+  const [posProductId, setPosProductId] = useState(products[0]?.id ?? '');
+  const [posSize, setPosSize] = useState<UsSize>('US 9');
+  const [posPayment, setPosPayment] = useState<PaymentMethod>('nequi-pse');
+  const [posDelivery, setPosDelivery] = useState<DeliveryMethod>('granada-pickup');
+
+  // Configuración tienda local form
+  const [settingsDraft, setSettingsDraft] = useState<StoreSettings>(settings);
+  const [settingsSavedNotice, setSettingsSavedNotice] = useState(false);
+
+  // Firebase Storage upload & galería
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [storageError, setStorageError] = useState<string | null>(null);
+  const [storageNotice, setStorageNotice] = useState<string | null>(null);
+  const [storageGallery, setStorageGallery] = useState<StoredMediaItem[]>([]);
+  const [storageLoading, setStorageLoading] = useState(false);
+  const [showStoragePicker, setShowStoragePicker] = useState(false);
+  const [copiedRules, setCopiedRules] = useState(false);
+  const [copiedStorageRules, setCopiedStorageRules] = useState(false);
+
+  const loadStorageGallery = async () => {
+    setStorageLoading(true);
+    setStorageError(null);
+    try {
+      const items = await listStoredProductImages();
+      setStorageGallery(items);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setStorageError(
+        msg.includes('unauthorized') || msg.includes('permission')
+          ? `Sin permisos para listar ${firebaseStorageBucketUrl}. Publica storage.rules en Firebase Console.`
+          : `No se pudo leer Storage: ${msg}`
+      );
+    } finally {
+      setStorageLoading(false);
+    }
+  };
+
+  const handleUploadImageFile = async (
+    file: File | undefined,
+    hint: string,
+    onUrlReady?: (url: string) => void
+  ) => {
+    if (!file) return;
+    setStorageError(null);
+    setStorageNotice(null);
+    setUploadProgress(0);
+    const statsRef: { current: ImageCompressionStats | null } = { current: null };
+    try {
+      const url = await uploadProductImageToStorage(
+        file,
+        hint,
+        (pct) => {
+          setUploadProgress(pct);
+        },
+        (stats) => {
+          statsRef.current = stats;
+        }
+      );
+      onUrlReady?.(url);
+      const stats = statsRef.current;
+      if (stats && stats.savedPercent > 0) {
+        setStorageNotice(
+          `Imagen optimizada (${formatFileSize(stats.originalBytes)} → ${formatFileSize(stats.compressedBytes)}, -${stats.savedPercent}%) y guardada en ${firebaseStorageBucketUrl}`
+        );
+      } else {
+        setStorageNotice(
+          `Imagen guardada en ${firebaseStorageBucketUrl} (${formatFileSize(file.size)})`
+        );
+      }
+      void loadStorageGallery();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setStorageError(
+        msg.includes('unauthorized') || msg.includes('permission')
+          ? `Permiso denegado en ${firebaseStorageBucketUrl}. Verifica storage.rules y tu sesión verificada.`
+          : msg
+      );
+    } finally {
+      setUploadProgress(null);
+    }
+  };
+
+  // KPIs en vivo
+  const kpis = useMemo(() => {
+    const validOrders = orders.filter((o) => o.status !== 'Cancelado');
+    const totalRevenue = validOrders.reduce((sum, o) => sum + o.totalCop, 0);
+    const activeOffers = products.filter((p) => p.isOffer).length;
+
+    let totalSizeSlots = 0;
+    let availableSizeSlots = 0;
+    const lowStockProducts: Sneaker[] = [];
+
+    products.forEach((p) => {
+      const inStockCount = p.sizes.filter((s) => s.inStock).length;
+      totalSizeSlots += p.sizes.length;
+      availableSizeSlots += inStockCount;
+      if (inStockCount <= 4) {
+        lowStockProducts.push(p);
+      }
+    });
+
+    const pendingOrders = orders.filter(
+      (o) => o.status !== 'Entregado' && o.status !== 'Cancelado'
+    ).length;
+
+    return {
+      totalRevenue,
+      validOrdersCount: validOrders.length,
+      pendingOrders,
+      activeOffers,
+      totalSizeSlots,
+      availableSizeSlots,
+      lowStockProducts,
+    };
+  }, [products, orders]);
+
+  const categoryDistribution = useMemo(() => {
+    return CATEGORIES.map((cat) => {
+      const items = products.filter((p) => p.category === cat);
+      const avgPrice =
+        items.length > 0
+          ? Math.round(items.reduce((s, p) => s + p.priceCop, 0) / items.length)
+          : 0;
+      return { category: cat, count: items.length, avgPrice };
+    });
+  }, [products]);
+
+  const filteredProducts = useMemo(() => {
+    const q = productSearch.trim().toLowerCase();
+    return products.filter((p) => {
+      if (productCategory !== 'Todos' && p.category !== productCategory) return false;
+      if (productGender !== 'Todos' && p.gender !== productGender) return false;
+      if (q) {
+        const hay = `${p.name} ${p.brand} ${p.sku} ${p.colorway}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [products, productSearch, productCategory, productGender]);
+
+  const filteredOrders = useMemo(() => {
+    const q = orderSearch.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (orderStatusTab === 'activos' && (o.status === 'Entregado' || o.status === 'Cancelado')) {
+        return false;
+      }
+      if (orderStatusTab === 'entregados' && o.status !== 'Entregado') return false;
+      if (orderStatusTab === 'cancelados' && o.status !== 'Cancelado') return false;
+      if (q) {
+        const hay = `${o.id} ${o.customerName} ${o.city} ${o.phone} ${o.email}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [orders, orderStatusTab, orderSearch]);
+
+  const openCreateModal = () => {
+    setEditingProduct(createEmptyProduct());
+    setIsCreatingProduct(true);
+    setStorageError(null);
+    setStorageNotice(null);
+    setShowStoragePicker(false);
+  };
+
+  const openEditModal = (product: Sneaker) => {
+    setEditingProduct({
+      ...product,
+      sizes: product.sizes.map((s) => ({ ...s })),
+      specs: product.specs.map((sp) => ({ ...sp })),
+    });
+    setIsCreatingProduct(false);
+    setStorageError(null);
+    setStorageNotice(null);
+    setShowStoragePicker(false);
+  };
+
+  const handleProductFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingProduct || !editingProduct.name.trim()) return;
+
+    const cleanProduct: Sneaker = {
+      ...editingProduct,
+      name: editingProduct.name.trim(),
+      brand: editingProduct.brand.trim() || 'WORLDTENNISCALI',
+      sku: editingProduct.sku.trim().toUpperCase() || `WTC-${Date.now().toString().slice(-4)}`,
+      priceCop: Math.max(10000, Number(editingProduct.priceCop) || 0),
+      originalPriceCop: editingProduct.isOffer
+        ? Math.max(
+            Number(editingProduct.priceCop) + 10000,
+            Number(editingProduct.originalPriceCop) || Math.round(editingProduct.priceCop * 1.25)
+          )
+        : undefined,
+      discountPercent: editingProduct.isOffer
+        ? Math.min(80, Math.max(5, Number(editingProduct.discountPercent) || 20))
+        : undefined,
+    };
+
+    onSaveProduct(cleanProduct, isCreatingProduct);
+    setEditingProduct(null);
+  };
+
+  const handlePosSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const chosen = products.find((p) => p.id === posProductId) ?? products[0];
+    if (!chosen || !posCustomerName.trim()) return;
+
+    const shipping =
+      posDelivery === 'granada-pickup'
+        ? 0
+        : chosen.priceCop >= settings.freeShippingThresholdCop
+          ? 0
+          : posDelivery === 'cali-same-day'
+            ? 10000
+            : 18000;
+
+    const manualOrder: Order = {
+      id: `POS-${Math.floor(10000 + Math.random() * 90000)}`,
+      createdAt: new Date().toLocaleDateString('es-CO', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+      customerName: posCustomerName.trim(),
+      email: 'venta.granada@worldtenniscali.co',
+      phone: posPhone.trim() || '+57 310 000 0000',
+      city: posCity,
+      address:
+        posDelivery === 'granada-pickup'
+          ? 'Retiro en Tienda Granada · Av. 9 Norte #15N-42, Cali'
+          : `Despacho registrado por Admin (${posCity})`,
+      deliveryMethod: posDelivery,
+      paymentMethod: posPayment,
+      items: [
+        {
+          id: chosen.id,
+          name: chosen.name,
+          brand: chosen.brand,
+          size: posSize,
+          quantity: 1,
+          unitPriceCop: chosen.priceCop,
+          image: chosen.image,
+        },
+      ],
+      subtotalCop: chosen.priceCop,
+      discountCop: 0,
+      shippingCop: shipping,
+      totalCop: chosen.priceCop + shipping,
+      status:
+        posDelivery === 'granada-pickup'
+          ? 'Listo para Recoger en Granada'
+          : 'Confirmado — Preparando Despacho',
+    };
+
+    onCreateManualOrder(manualOrder);
+    setPosModalOpen(false);
+    setPosCustomerName('');
+    setPosPhone('');
+    setSection('pedidos');
+  };
+
+  const handleSaveSettingsSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSaveSettings({
+      freeShippingThresholdCop: Math.max(0, Number(settingsDraft.freeShippingThresholdCop) || 0),
+      promoCode: settingsDraft.promoCode.trim().toUpperCase() || 'CALI10',
+      promoDiscountPercent: Math.min(70, Math.max(1, Number(settingsDraft.promoDiscountPercent) || 10)),
+      topAnnouncement:
+        settingsDraft.topAnnouncement.trim() || 'ENVÍOS SEGUROS A TODA COLOMBIA',
+    });
+    setSettingsSavedNotice(true);
+    window.setTimeout(() => setSettingsSavedNotice(false), 2600);
+  };
+
+  const navItems: { id: AdminSection; label: string; icon: typeof LayoutDashboard; count?: number }[] = [
+    { id: 'resumen', label: 'Resumen', icon: LayoutDashboard },
+    { id: 'productos', label: 'Inventario', icon: Layers, count: products.length },
+    { id: 'pedidos', label: 'Pedidos', icon: Package, count: orders.length },
+    { id: 'reservas', label: 'Reservas', icon: CalendarCheck, count: reservations.length },
+    { id: 'configuracion', label: 'Configuración', icon: Settings },
+  ];
+
+  return (
+    <div className="bg-[#F5F5F5] min-h-screen">
+      {/* Barra Superior del Espacio de Trabajo */}
+      <div className="bg-white border-b border-[#E5E5E5]">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-10 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-[11px] font-medium text-[#707070] mb-0.5">
+              <span>WORLDTENNISCALI</span>
+              <span aria-hidden="true">/</span>
+              <span>Panel de Administración</span>
+              <span aria-hidden="true">/</span>
+              <span className="text-black font-semibold">{SECTION_LABELS[section]}</span>
+            </div>
+            <h1 className="font-display text-xl sm:text-2xl font-bold uppercase tracking-[-0.02em] text-black">
+              {SECTION_LABELS[section]}
+            </h1>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="h-10 px-4 rounded-lg border border-black bg-[#00FF00] text-black font-display text-xs font-bold uppercase tracking-[0.06em] hover:bg-black hover:text-[#00FF00] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Nuevo Sneaker</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (products[0]) setPosProductId(products[0].id);
+                setPosModalOpen(true);
+              }}
+              className="h-10 px-4 rounded-lg border border-black bg-[#1c1b1b] text-white font-display text-xs font-bold uppercase tracking-[0.06em] hover:bg-[#00FF00] hover:text-black transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <ShoppingBag className="w-3.5 h-3.5" />
+              <span>Venta POS</span>
+            </button>
+            <button
+              type="button"
+              onClick={onSyncCatalogToCloud}
+              className="h-10 px-3.5 rounded-lg border border-black bg-white text-black font-display text-xs font-bold uppercase tracking-[0.06em] hover:bg-[#00FF00] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <CloudUpload className="w-3.5 h-3.5" />
+              <span>Subir a Firestore</span>
+            </button>
+            <button
+              type="button"
+              onClick={onBackToStore}
+              className="h-10 px-4 rounded-lg border border-[#E5E5E5] bg-white text-black font-display text-xs font-bold uppercase tracking-[0.06em] hover:border-black transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Ver Tienda</span>
+            </button>
+            <button
+              type="button"
+              onClick={onSignOut}
+              aria-label="Cerrar sesión de administrador"
+              className="h-10 px-3 rounded-lg border border-[#E5E5E5] bg-white text-[#5E5E5E] hover:border-black hover:text-black font-display text-xs font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Salir</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Avisos de Verificación o Reglas de Firebase */}
+      {(!emailVerified || firestoreSyncError) && (
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-10 pt-5 space-y-3">
+          {!emailVerified && (
+            <div className="bg-white border-[1.5px] border-black rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 text-xs">
+                <Mail className="w-4 h-4 text-[#026e00] shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-bold text-black block">
+                    Verifica tu correo ({adminEmail}) para habilitar escrituras protegidas en Firestore
+                  </span>
+                  <span className="text-[#5E5E5E]">
+                    Revisa tu bandeja de entrada o inicia sesión con Google para verificación instantánea.
+                  </span>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={onSendVerification}
+                  className="h-9 px-3.5 rounded-lg border border-black bg-[#00FF00] text-black font-display text-[11px] font-bold uppercase cursor-pointer whitespace-nowrap"
+                >
+                  Reenviar Verificación
+                </button>
+                {onRetryFirestoreSync && (
+                  <button
+                    type="button"
+                    onClick={onRetryFirestoreSync}
+                    className="h-9 px-3.5 rounded-lg border border-black bg-white text-black font-display text-[11px] font-bold uppercase hover:bg-[#F5F5F5] cursor-pointer whitespace-nowrap"
+                  >
+                    Ya verifiqué · Actualizar
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {firestoreSyncError && (
+            <div className="bg-[#ba1a1a]/10 border-[1.5px] border-[#ba1a1a] rounded-xl p-4 text-xs text-black space-y-3">
+              <div className="space-y-1">
+                <div className="font-bold text-[#ba1a1a]">
+                  Aviso de Firestore ({firebaseProjectId})
+                </div>
+                <p className="text-[#3A3A3A]">
+                  {firestoreSyncError} — Publica el archivo <code className="font-mono font-bold text-black">firestore.rules</code> en Firebase Console → Firestore Database → Rules para activar la lectura y escritura en la nube.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(firestoreRulesText);
+                      setCopiedRules(true);
+                      window.setTimeout(() => setCopiedRules(false), 2500);
+                    } catch {
+                      // Clipboard blocked by browser policy
+                    }
+                  }}
+                  className="h-9 px-3.5 rounded-lg border border-black bg-[#00FF00] text-black font-display text-[11px] font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer hover:bg-black hover:text-[#00FF00] transition-colors"
+                >
+                  {copiedRules ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedRules ? '¡Reglas Copiadas!' : 'Copiar firestore.rules'}</span>
+                </button>
+                <a
+                  href={`https://console.firebase.google.com/project/${firebaseProjectId}/firestore/rules`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="h-9 px-3.5 rounded-lg border border-black bg-white text-black font-display text-[11px] font-bold uppercase inline-flex items-center gap-1.5 hover:bg-[#F5F5F5]"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Abrir Firebase Console → Rules</span>
+                </a>
+                {onRetryFirestoreSync && (
+                  <button
+                    type="button"
+                    onClick={onRetryFirestoreSync}
+                    className="h-9 px-3.5 rounded-lg border border-black bg-[#1c1b1b] text-white font-display text-[11px] font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer hover:bg-black"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Ya publiqué · Reintentar</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Contenedor Principal: Sidebar 256px + Área de Contenido */}
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-10 py-6 flex flex-col lg:flex-row gap-6 items-start">
+        {/* Sidebar Escritorio / Pestañas Móviles */}
+        <aside className="w-full lg:w-64 shrink-0 bg-white border border-[#E5E5E5] rounded-xl p-2 lg:p-3">
+          <nav
+            aria-label="Navegación del panel de administración"
+            className="flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible"
+          >
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = section === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSection(item.id)}
+                  className={`h-10 px-3 rounded-lg flex items-center justify-between gap-2 text-xs font-display font-bold uppercase tracking-[0.04em] transition-colors cursor-pointer whitespace-nowrap shrink-0 lg:w-full ${
+                    isActive
+                      ? 'bg-[#1c1b1b] text-[#00FF00]'
+                      : 'text-[#5E5E5E] hover:bg-[#F5F5F5] hover:text-black'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </span>
+                  {typeof item.count === 'number' && (
+                    <span
+                      className={`font-mono text-[11px] px-1.5 py-0.5 rounded tabular-nums ${
+                        isActive ? 'bg-[#00FF00] text-black' : 'bg-[#F5F5F5] text-black'
+                      }`}
+                    >
+                      {item.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="hidden lg:block mt-4 pt-4 border-t border-[#E5E5E5] px-2 space-y-1.5 text-[11px] text-[#707070]">
+            <div className="font-bold uppercase tracking-[0.06em] text-black">
+              Sesión Firebase
+            </div>
+            <div className="text-black font-medium truncate">{adminEmail}</div>
+            <div className="font-mono text-[#026e00]">Proyecto: {firebaseProjectId}</div>
+            <div className="font-mono text-[10px] text-[#5E5E5E] break-all">
+              Storage: {firebaseStorageBucketUrl}
+            </div>
+            <div className="pt-2 border-t border-[#E5E5E5] mt-2">
+              <div className="font-bold uppercase tracking-[0.06em] text-black">
+                Sede Operativa
+              </div>
+              <div>Av. 9 Norte #15N-42 · Granada</div>
+            </div>
+          </div>
+        </aside>
+
+        {/* Área Principal */}
+        <div className="flex-1 min-w-0 w-full space-y-6">
+          {/* ==================== 1. RESUMEN ==================== */}
+          {section === 'resumen' && (
+            <>
+              {/* 4 KPIs Principales */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                <div className="bg-white border border-[#E5E5E5] rounded-xl p-5">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#707070] block mb-2">
+                    Ingresos Confirmados
+                  </span>
+                  <div className="font-display text-2xl font-bold text-black font-mono tabular-nums">
+                    {formatCOP(kpis.totalRevenue)}
+                  </div>
+                  <div className="text-xs text-[#026e00] font-medium mt-1 font-mono tabular-nums">
+                    {kpis.validOrdersCount} pedidos válidos · {kpis.pendingOrders} en curso
+                  </div>
+                </div>
+
+                <div className="bg-white border border-[#E5E5E5] rounded-xl p-5">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#707070] block mb-2">
+                    Catálogo Activo
+                  </span>
+                  <div className="font-display text-2xl font-bold text-black font-mono tabular-nums">
+                    {products.length} modelos
+                  </div>
+                  <div className="text-xs text-[#5E5E5E] mt-1 font-mono tabular-nums">
+                    {kpis.activeOffers} con descuento activo
+                  </div>
+                </div>
+
+                <div className="bg-white border border-[#E5E5E5] rounded-xl p-5">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#707070] block mb-2">
+                    Disponibilidad Tallas COL
+                  </span>
+                  <div className="font-display text-2xl font-bold text-black font-mono tabular-nums">
+                    {kpis.availableSizeSlots} / {kpis.totalSizeSlots}
+                  </div>
+                  <div className="text-xs text-[#5E5E5E] mt-1 font-mono tabular-nums">
+                    {kpis.lowStockProducts.length} siluetas con stock ajustado
+                  </div>
+                </div>
+
+                <div className="bg-white border border-[#E5E5E5] rounded-xl p-5">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#707070] block mb-2">
+                    Pases Tienda Granada
+                  </span>
+                  <div className="font-display text-2xl font-bold text-black font-mono tabular-nums">
+                    {reservations.length} reservas
+                  </div>
+                  <div className="text-xs text-[#5E5E5E] mt-1">
+                    Sorteos y pruebas privadas
+                  </div>
+                </div>
+              </div>
+
+              {/* Distribución por Categoría + Alertas de Tallas */}
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+                <div className="xl:col-span-7 bg-white border border-[#E5E5E5] rounded-xl p-5">
+                  <div className="flex items-center justify-between pb-3 border-b border-[#E5E5E5] mb-4">
+                    <h2 className="font-display text-sm font-bold uppercase tracking-[0.04em] text-black">
+                      Distribución del Catálogo por Categoría
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setSection('productos')}
+                      className="text-xs font-display font-bold uppercase text-[#026e00] hover:underline cursor-pointer"
+                    >
+                      Gestionar Inventario
+                    </button>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-[#E5E5E5] text-[#707070] uppercase text-[10px]">
+                          <th className="py-2 font-bold">Categoría</th>
+                          <th className="py-2 font-bold text-right">Modelos</th>
+                          <th className="py-2 font-bold text-right">Precio Promedio</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E5E5E5]">
+                        {categoryDistribution.map((row) => (
+                          <tr key={row.category} className="h-10 hover:bg-[#F5F5F5]">
+                            <td className="py-2 font-semibold text-black">{row.category}</td>
+                            <td className="py-2 text-right font-mono tabular-nums">{row.count}</td>
+                            <td className="py-2 text-right font-mono tabular-nums font-semibold">
+                              {row.avgPrice > 0 ? formatCOP(row.avgPrice) : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div className="xl:col-span-5 bg-white border border-[#E5E5E5] rounded-xl p-5">
+                  <div className="flex items-center justify-between pb-3 border-b border-[#E5E5E5] mb-4">
+                    <h2 className="font-display text-sm font-bold uppercase tracking-[0.04em] text-black inline-flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 text-[#b45309]" />
+                      <span>Tallas Agotadas o Parciales</span>
+                    </h2>
+                  </div>
+
+                  {products.every((p) => p.sizes.every((s) => s.inStock)) ? (
+                    <p className="text-xs text-[#707070] py-6 text-center">
+                      Todas las siluetas tienen curva completa de tallas en stock.
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {products
+                        .filter((p) => p.sizes.some((s) => !s.inStock))
+                        .slice(0, 5)
+                        .map((p) => {
+                          const oosSizes = p.sizes
+                            .filter((s) => !s.inStock)
+                            .map((s) => s.colSize)
+                            .join(', ');
+                          return (
+                            <div
+                              key={p.id}
+                              className="flex items-center justify-between gap-3 py-2 border-b border-[#E5E5E5] last:border-b-0 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <p className="font-semibold text-black truncate">{p.name}</p>
+                                <p className="text-[11px] text-[#707070] font-mono">
+                                  Agotadas COL: {oosSizes}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setProductSearch(p.sku);
+                                  setSection('productos');
+                                }}
+                                className="px-2.5 py-1 rounded border border-[#E5E5E5] text-[10px] font-display font-bold uppercase hover:border-black hover:bg-[#00FF00] cursor-pointer shrink-0"
+                              >
+                                Ajustar
+                              </button>
+                            </div>
+                          );
+                        })}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Últimos Pedidos */}
+              <div className="bg-white border border-[#E5E5E5] rounded-xl p-5">
+                <div className="flex items-center justify-between pb-3 border-b border-[#E5E5E5] mb-4">
+                  <h2 className="font-display text-sm font-bold uppercase tracking-[0.04em] text-black">
+                    Actividad Reciente de Pedidos
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setSection('pedidos')}
+                    className="text-xs font-display font-bold uppercase text-[#026e00] hover:underline cursor-pointer"
+                  >
+                    Ver Todos ({orders.length})
+                  </button>
+                </div>
+
+                {orders.length === 0 ? (
+                  <div className="py-8 text-center space-y-3">
+                    <p className="text-xs text-[#707070]">
+                      Aún no se han registrado pedidos en línea o ventas en punto físico.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (products[0]) setPosProductId(products[0].id);
+                        setPosModalOpen(true);
+                      }}
+                      className="h-9 px-4 rounded-lg border border-black bg-[#00FF00] text-black font-display text-xs font-bold uppercase cursor-pointer"
+                    >
+                      Registrar Primera Venta POS
+                    </button>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-[#E5E5E5] text-[#707070] uppercase text-[10px]">
+                          <th className="py-2 font-bold">Pedido</th>
+                          <th className="py-2 font-bold">Cliente</th>
+                          <th className="py-2 font-bold">Ciudad</th>
+                          <th className="py-2 font-bold">Estado</th>
+                          <th className="py-2 font-bold text-right">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E5E5E5]">
+                        {orders.slice(0, 5).map((order) => (
+                          <tr key={order.id} className="h-11 hover:bg-[#F5F5F5]">
+                            <td className="py-2 font-mono font-bold text-black">#{order.id}</td>
+                            <td className="py-2 font-medium text-black">{order.customerName}</td>
+                            <td className="py-2 text-[#5E5E5E]">{order.city}</td>
+                            <td className="py-2">
+                              <span className="font-mono text-[11px] font-semibold text-[#026e00]">
+                                {order.status}
+                              </span>
+                            </td>
+                            <td className="py-2 text-right font-mono font-bold tabular-nums">
+                              {formatCOP(order.totalCop)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+
+          {/* ==================== 2. PRODUCTOS E INVENTARIO ==================== */}
+          {section === 'productos' && (
+            <div className="bg-white border border-[#E5E5E5] rounded-xl p-5 space-y-5">
+              {missingPageProductsCount > 0 && onAddMissingPageProductsToCloud && (
+                <div className="bg-[#00FF00]/15 border-[1.5px] border-black rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs">
+                    <span className="font-display font-bold uppercase text-black block">
+                      {missingPageProductsCount} {missingPageProductsCount === 1 ? 'producto de la página aún no está' : 'productos de la página aún no están'} en Firebase Firestore
+                    </span>
+                    <span className="text-[#5E5E5E]">
+                      Agrégalos a la base de datos para editar precios, nombres, fotos y tallas en tiempo real.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onAddMissingPageProductsToCloud}
+                    className="h-9 px-4 rounded-lg border border-black bg-[#00FF00] text-black font-display text-[11px] font-bold uppercase tracking-[0.06em] hover:bg-black hover:text-[#00FF00] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <CloudUpload className="w-3.5 h-3.5" />
+                    <span>Agregar Productos de la Página a Firebase</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Barra de filtros */}
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-[#E5E5E5]">
+                <div className="flex flex-wrap items-center gap-2.5 flex-1">
+                  <div className="relative flex-1 min-w-[200px] max-w-sm">
+                    <Search className="w-4 h-4 text-[#707070] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={productSearch}
+                      onChange={(e) => setProductSearch(e.target.value)}
+                      placeholder="Buscar nombre, marca o SKU..."
+                      aria-label="Buscar productos en inventario"
+                      className="w-full h-10 pl-9 pr-3 rounded-lg border border-[#E5E5E5] bg-[#F5F5F5] text-xs text-black focus:border-black focus:bg-white focus:outline-none"
+                    />
+                  </div>
+
+                  <select
+                    aria-label="Filtrar por categoría"
+                    value={productCategory}
+                    onChange={(e) =>
+                      setProductCategory(e.target.value as 'Todos' | SneakerCategory)
+                    }
+                    className="h-10 px-3 rounded-lg border border-[#E5E5E5] bg-white text-xs font-semibold text-black cursor-pointer"
+                  >
+                    <option value="Todos">Todas las categorías</option>
+                    {CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="Filtrar por género"
+                    value={productGender}
+                    onChange={(e) =>
+                      setProductGender(
+                        e.target.value as 'Todos' | 'Hombre' | 'Mujer' | 'Unisex'
+                      )
+                    }
+                    className="h-10 px-3 rounded-lg border border-[#E5E5E5] bg-white text-xs font-semibold text-black cursor-pointer"
+                  >
+                    <option value="Todos">Todos los géneros</option>
+                    <option value="Hombre">Hombre</option>
+                    <option value="Mujer">Mujer</option>
+                    <option value="Unisex">Unisex</option>
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {confirmResetCatalog ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onResetCatalog();
+                          setConfirmResetCatalog(false);
+                        }}
+                        className="h-9 px-3 rounded-lg bg-[#ba1a1a] text-white font-display text-[11px] font-bold uppercase cursor-pointer"
+                      >
+                        Confirmar Restaurar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmResetCatalog(false)}
+                        className="h-9 px-3 rounded-lg border border-[#E5E5E5] text-xs font-semibold cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmResetCatalog(true)}
+                      className="h-10 px-3 rounded-lg border border-[#E5E5E5] bg-white text-[#5E5E5E] hover:border-black hover:text-black text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Restaurar Catálogo</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {filteredProducts.length === 0 ? (
+                <div className="py-12 text-center space-y-3">
+                  <p className="font-display text-sm font-bold uppercase text-black">
+                    Ningún modelo coincide con la búsqueda
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProductSearch('');
+                      setProductCategory('Todos');
+                      setProductGender('Todos');
+                    }}
+                    className="h-9 px-4 rounded-lg border border-black bg-[#00FF00] text-black font-display text-xs font-bold uppercase cursor-pointer"
+                  >
+                    Limpiar Filtros
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {/* Tabla Escritorio */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-[#E5E5E5] text-[#707070] uppercase text-[10px]">
+                          <th className="py-2.5 pr-3 font-bold">Silueta / SKU</th>
+                          <th className="py-2.5 px-3 font-bold">Categoría</th>
+                          <th className="py-2.5 px-3 font-bold">Stock Rápido Tallas COL (Clic para alternar)</th>
+                          <th className="py-2.5 px-3 font-bold text-right">Precio COP</th>
+                          <th className="py-2.5 pl-3 font-bold text-right">Acciones</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E5E5E5]">
+                        {filteredProducts.map((product) => (
+                          <tr key={product.id} className="hover:bg-[#F5F5F5]/60">
+                            <td className="py-3 pr-3">
+                              <div className="flex items-center gap-3">
+                                <div className="w-14 h-11 rounded bg-[#F5F5F5] border border-[#E5E5E5] overflow-hidden shrink-0">
+                                  <ResilientImage
+                                    src={product.image}
+                                    alt={product.name}
+                                    className="w-full h-full object-cover"
+                                  />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-semibold text-black truncate max-w-[200px]">
+                                      {product.name}
+                                    </span>
+                                    {cloudProductIds && (
+                                      <span
+                                        className={`text-[9px] font-display font-bold uppercase px-1.5 py-0.5 rounded shrink-0 ${
+                                          cloudProductIds.has(product.id)
+                                            ? 'bg-[#00FF00]/30 text-[#026e00]'
+                                            : 'bg-[#F5F5F5] text-[#707070] border border-[#E5E5E5]'
+                                        }`}
+                                      >
+                                        {cloudProductIds.has(product.id) ? 'En Firebase' : 'Solo local'}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] text-[#707070] font-mono">
+                                    {product.sku} · {product.brand}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+
+                            <td className="py-3 px-3 whitespace-nowrap">
+                              <div className="font-medium text-black">{product.category}</div>
+                              <div className="text-[11px] text-[#707070]">{product.gender}</div>
+                            </td>
+
+                            <td className="py-3 px-3">
+                              <div className="flex flex-wrap gap-1 max-w-[280px]">
+                                {product.sizes.map((sz) => (
+                                  <button
+                                    key={sz.size}
+                                    type="button"
+                                    onClick={() => onToggleProductSize(product.id, sz.colSize)}
+                                    title={`${sz.colSize} COL (${sz.size}): ${sz.inStock ? 'En stock' : 'Agotado'}`}
+                                    className={`h-7 min-w-[32px] px-1.5 rounded border font-mono text-[10px] font-bold transition-colors cursor-pointer ${
+                                      sz.inStock
+                                        ? 'border-black bg-[#00FF00]/25 text-black hover:bg-[#00FF00]'
+                                        : 'border-[#E5E5E5] bg-[#F5F5F5] text-[#9A9A9A] line-through hover:border-black'
+                                    }`}
+                                  >
+                                    {sz.colSize}
+                                  </button>
+                                ))}
+                              </div>
+                            </td>
+
+                            <td className="py-3 px-3 text-right whitespace-nowrap">
+                              <div className="font-mono font-bold text-black tabular-nums">
+                                {formatCOP(product.priceCop)}
+                              </div>
+                              {product.isOffer && product.discountPercent && (
+                                <div className="text-[10px] font-mono text-[#ba1a1a] font-bold">
+                                  OFERTA -{product.discountPercent}%
+                                </div>
+                              )}
+                            </td>
+
+                            <td className="py-3 pl-3 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditModal(product)}
+                                  aria-label={`Editar ${product.name}`}
+                                  className="h-8 px-2.5 rounded border border-[#E5E5E5] bg-white hover:border-black text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                  <span>Editar</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onInspectProduct(product)}
+                                  aria-label={`Ver ${product.name} en tienda`}
+                                  className="h-8 w-8 rounded border border-[#E5E5E5] bg-white hover:border-black inline-flex items-center justify-center cursor-pointer"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                </button>
+                                {confirmDeleteId === product.id ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onDeleteProduct(product.id);
+                                      setConfirmDeleteId(null);
+                                    }}
+                                    className="h-8 px-2.5 rounded bg-[#ba1a1a] text-white text-[10px] font-display font-bold uppercase cursor-pointer"
+                                  >
+                                    Confirmar
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(product.id)}
+                                    aria-label={`Eliminar ${product.name}`}
+                                    className="h-8 w-8 rounded border border-[#E5E5E5] bg-white text-[#707070] hover:border-[#ba1a1a] hover:text-[#ba1a1a] inline-flex items-center justify-center cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Tarjetas Móvil */}
+                  <div className="md:hidden space-y-3">
+                    {filteredProducts.map((product) => (
+                      <div
+                        key={product.id}
+                        className="border border-[#E5E5E5] rounded-xl p-3.5 space-y-3"
+                      >
+                        <div className="flex items-start gap-3">
+                          <div className="w-16 h-12 rounded bg-[#F5F5F5] border border-[#E5E5E5] overflow-hidden shrink-0">
+                            <ResilientImage
+                              src={product.image}
+                              alt={product.name}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-semibold text-sm text-black truncate">
+                                {product.name}
+                              </span>
+                              {cloudProductIds && (
+                                <span
+                                  className={`text-[9px] font-display font-bold uppercase px-1.5 py-0.5 rounded shrink-0 ${
+                                    cloudProductIds.has(product.id)
+                                      ? 'bg-[#00FF00]/30 text-[#026e00]'
+                                      : 'bg-[#F5F5F5] text-[#707070] border border-[#E5E5E5]'
+                                  }`}
+                                >
+                                  {cloudProductIds.has(product.id) ? 'Firebase' : 'Local'}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] font-mono text-[#707070]">
+                              {product.sku} · {product.category} · {product.gender}
+                            </div>
+                            <div className="font-mono text-sm font-bold text-black mt-1 tabular-nums">
+                              {formatCOP(product.priceCop)}
+                              {product.isOffer && product.discountPercent && (
+                                <span className="ml-2 text-xs text-[#ba1a1a]">
+                                  (-{product.discountPercent}%)
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div>
+                          <span className="block text-[10px] font-bold uppercase text-[#707070] mb-1.5">
+                            Tallas COL (toca para alternar stock)
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {product.sizes.map((sz) => (
+                              <button
+                                key={sz.size}
+                                type="button"
+                                onClick={() => onToggleProductSize(product.id, sz.colSize)}
+                                className={`h-8 min-w-[36px] px-2 rounded border font-mono text-[11px] font-bold cursor-pointer ${
+                                  sz.inStock
+                                    ? 'border-black bg-[#00FF00]/25 text-black'
+                                    : 'border-[#E5E5E5] bg-[#F5F5F5] text-[#9A9A9A] line-through'
+                                }`}
+                              >
+                                {sz.colSize}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E5E5E5]">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(product)}
+                            className="h-9 px-3 rounded border border-black text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                            <span>Editar</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteProduct(product.id)}
+                            className="h-9 px-3 rounded border border-[#E5E5E5] text-xs font-semibold text-[#ba1a1a] inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Eliminar</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* ==================== 3. PEDIDOS Y VENTAS ==================== */}
+          {section === 'pedidos' && (
+            <div className="bg-white border border-[#E5E5E5] rounded-xl p-5 space-y-5">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-[#E5E5E5]">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'todos', label: 'Todos' },
+                      { id: 'activos', label: 'En Proceso' },
+                      { id: 'entregados', label: 'Entregados' },
+                      { id: 'cancelados', label: 'Cancelados' },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setOrderStatusTab(tab.id)}
+                      className={`h-9 px-3 rounded-lg border text-xs font-display font-bold uppercase tracking-[0.04em] cursor-pointer ${
+                        orderStatusTab === tab.id
+                          ? 'border-black bg-[#1c1b1b] text-[#00FF00]'
+                          : 'border-[#E5E5E5] bg-[#F5F5F5] text-[#5E5E5E] hover:border-black'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="relative w-full lg:w-72">
+                  <Search className="w-4 h-4 text-[#707070] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={orderSearch}
+                    onChange={(e) => setOrderSearch(e.target.value)}
+                    placeholder="Buscar #ID, cliente o ciudad..."
+                    aria-label="Buscar pedidos"
+                    className="w-full h-9 pl-9 pr-3 rounded-lg border border-[#E5E5E5] bg-[#F5F5F5] text-xs text-black focus:border-black focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {filteredOrders.length === 0 ? (
+                <div className="py-12 text-center space-y-3">
+                  <p className="font-display text-sm font-bold uppercase text-black">
+                    No hay pedidos en esta vista
+                  </p>
+                  <p className="text-xs text-[#707070] max-w-md mx-auto">
+                    Los pedidos completados en el checkout aparecerán aquí automáticamente, o puedes registrar una venta directa de tienda física.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (products[0]) setPosProductId(products[0].id);
+                      setPosModalOpen(true);
+                    }}
+                    className="h-10 px-4 rounded-lg border border-black bg-[#00FF00] text-black font-display text-xs font-bold uppercase cursor-pointer"
+                  >
+                    + Registrar Venta POS Granada
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {filteredOrders.map((order) => (
+                    <div
+                      key={order.id}
+                      className="border border-[#E5E5E5] rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:border-black transition-colors"
+                    >
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="font-mono font-bold text-black">#{order.id}</span>
+                          <span className="text-[#707070]">·</span>
+                          <span className="text-[#707070]">{order.createdAt}</span>
+                          <span className="text-[#707070]">·</span>
+                          <span className="font-semibold text-black">{order.customerName}</span>
+                          <span className="text-[#707070]">({order.phone})</span>
+                        </div>
+
+                        <div className="text-xs text-[#5E5E5E]">
+                          {order.city} · {order.address} · Pago:{' '}
+                          <strong className="text-black uppercase">{order.paymentMethod}</strong>
+                        </div>
+
+                        <div className="text-xs text-black font-medium">
+                          {order.items
+                            .map((i) => `${i.name} (${i.size} × ${i.quantity})`)
+                            .join(' / ')}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3 shrink-0">
+                        <div className="text-left lg:text-right">
+                          <span className="block text-[10px] font-bold uppercase text-[#707070]">
+                            Total COP
+                          </span>
+                          <span className="font-mono text-base font-bold text-black tabular-nums">
+                            {formatCOP(order.totalCop)}
+                          </span>
+                        </div>
+
+                        <select
+                          aria-label={`Estado del pedido ${order.id}`}
+                          value={order.status}
+                          onChange={(e) =>
+                            onUpdateOrderStatus(order.id, e.target.value as OrderStatus)
+                          }
+                          className="h-10 px-3 rounded-lg border border-black bg-[#F5F5F5] text-xs font-semibold text-black cursor-pointer"
+                        >
+                          {ORDER_STATUS_OPTIONS.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ==================== 4. RESERVAS GRANADA ==================== */}
+          {section === 'reservas' && (
+            <div className="bg-white border border-[#E5E5E5] rounded-xl p-5 space-y-4">
+              <div className="pb-3 border-b border-[#E5E5E5] flex items-center justify-between">
+                <div>
+                  <h2 className="font-display text-sm font-bold uppercase tracking-[0.04em] text-black">
+                    Agenda Flagship Barrio Granada ({reservations.length})
+                  </h2>
+                  <p className="text-xs text-[#707070]">
+                    Control de sorteos presenciales y citas privadas en Av. 9 Norte #15N-42.
+                  </p>
+                </div>
+              </div>
+
+              {reservations.length === 0 ? (
+                <div className="py-12 text-center text-xs text-[#707070]">
+                  No hay reservas registradas desde la sección Tienda Granada aún.
+                </div>
+              ) : (
+                <div className="divide-y divide-[#E5E5E5]">
+                  {reservations.map((res) => (
+                    <div
+                      key={res.id}
+                      className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-1 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-black">{res.id}</span>
+                          <span className="text-[#707070]">·</span>
+                          <span className="font-semibold text-black">{res.fullName}</span>
+                          <span className="text-[#707070]">·</span>
+                          <span className="text-[#026e00] font-semibold">{res.visitType}</span>
+                        </div>
+                        <div className="text-[#5E5E5E]">
+                          {res.dateSlot} · Talla {res.preferredSize} · {res.phone} · {res.email}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <select
+                          aria-label={`Estado reserva ${res.id}`}
+                          value={res.status ?? 'Confirmada'}
+                          onChange={(e) =>
+                            onUpdateReservationStatus(
+                              res.id,
+                              e.target.value as ReservationStatus
+                            )
+                          }
+                          className="h-9 px-3 rounded-lg border border-black bg-[#F5F5F5] text-xs font-semibold text-black cursor-pointer"
+                        >
+                          {RESERVATION_STATUS_OPTIONS.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteReservation(res.id)}
+                          aria-label={`Eliminar reserva ${res.id}`}
+                          className="h-9 w-9 rounded-lg border border-[#E5E5E5] text-[#707070] hover:border-[#ba1a1a] hover:text-[#ba1a1a] flex items-center justify-center cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ==================== 5. CONFIGURACIÓN TIENDA ==================== */}
+          {section === 'configuracion' && (
+            <div className="space-y-6 max-w-3xl">
+              <form
+                onSubmit={handleSaveSettingsSubmit}
+                className="bg-white border border-[#E5E5E5] rounded-xl p-6 space-y-5"
+              >
+                <div className="pb-3 border-b border-[#E5E5E5]">
+                  <h2 className="font-display text-sm font-bold uppercase tracking-[0.04em] text-black">
+                    Parámetros Comerciales en Vivo
+                  </h2>
+                  <p className="text-xs text-[#707070] mt-1">
+                    Los cambios aplican inmediatamente en la barra superior, galería de productos y carrito de compras.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-[0.06em] text-black mb-1.5">
+                      Umbral Envío Gratis (COP)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={10000}
+                      value={settingsDraft.freeShippingThresholdCop}
+                      onChange={(e) =>
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          freeShippingThresholdCop: Number(e.target.value),
+                        }))
+                      }
+                      className="w-full h-10 px-3 rounded-lg border border-black font-mono text-sm tabular-nums focus:outline-2 focus:outline-offset-2 focus:outline-[#00FF00]"
+                    />
+                    <span className="block text-[11px] text-[#707070] mt-1 font-mono">
+                      Vista previa: {formatCOP(settingsDraft.freeShippingThresholdCop || 0)}
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-[0.06em] text-black mb-1.5">
+                      Código Promocional Activo
+                    </label>
+                    <input
+                      type="text"
+                      value={settingsDraft.promoCode}
+                      onChange={(e) =>
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          promoCode: e.target.value.toUpperCase(),
+                        }))
+                      }
+                      className="w-full h-10 px-3 rounded-lg border border-black font-mono text-sm uppercase focus:outline-2 focus:outline-offset-2 focus:outline-[#00FF00]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-[0.06em] text-black mb-1.5">
+                      Porcentaje de Descuento (%)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={70}
+                      value={settingsDraft.promoDiscountPercent}
+                      onChange={(e) =>
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          promoDiscountPercent: Number(e.target.value),
+                        }))
+                      }
+                      className="w-full h-10 px-3 rounded-lg border border-black font-mono text-sm tabular-nums focus:outline-2 focus:outline-offset-2 focus:outline-[#00FF00]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-[0.06em] text-black mb-1.5">
+                      Texto Barra Superior
+                    </label>
+                    <input
+                      type="text"
+                      value={settingsDraft.topAnnouncement}
+                      onChange={(e) =>
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          topAnnouncement: e.target.value,
+                        }))
+                      }
+                      className="w-full h-10 px-3 rounded-lg border border-black text-sm focus:outline-2 focus:outline-offset-2 focus:outline-[#00FF00]"
+                    />
+                  </div>
+                </div>
+
+                <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onResetSettings();
+                      setSettingsDraft({
+                        freeShippingThresholdCop: 600000,
+                        promoCode: 'CALI10',
+                        promoDiscountPercent: 10,
+                        topAnnouncement: 'ENVÍOS SEGUROS A TODA COLOMBIA',
+                      });
+                    }}
+                    className="h-10 px-4 rounded-lg border border-[#E5E5E5] text-xs font-semibold text-[#5E5E5E] hover:border-black hover:text-black cursor-pointer"
+                  >
+                    Restaurar Valores Base
+                  </button>
+
+                  <button
+                    type="submit"
+                    className="h-10 px-6 rounded-lg border border-black bg-[#00FF00] text-black font-display text-xs font-bold uppercase tracking-[0.08em] hover:bg-black hover:text-[#00FF00] transition-colors cursor-pointer"
+                  >
+                    Guardar Cambios
+                  </button>
+                </div>
+
+                {settingsSavedNotice && (
+                  <div className="bg-[#00FF00]/20 border border-[#026e00] rounded-lg px-3 py-2 text-xs font-semibold text-[#026e00] flex items-center gap-2">
+                    <Check className="w-4 h-4" />
+                    <span>Configuración actualizada y sincronizada con la tienda.</span>
+                  </div>
+                )}
+              </form>
+
+              {/* Bloque Firebase Storage */}
+              <div className="bg-white border border-[#E5E5E5] rounded-xl p-6 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[#E5E5E5]">
+                  <div>
+                    <h3 className="font-display text-sm font-bold uppercase tracking-[0.04em] text-black flex items-center gap-2">
+                      <HardDrive className="w-4 h-4 text-[#026e00]" />
+                      <span>Almacenamiento de Imágenes (Firebase Storage)</span>
+                    </h3>
+                    <p className="text-xs font-mono text-[#026e00] mt-1 break-all">
+                      Bucket activo: {firebaseStorageBucketUrl}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="h-9 px-3.5 rounded-lg border border-black bg-[#00FF00] text-black font-display text-[11px] font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer hover:bg-black hover:text-[#00FF00] transition-colors">
+                      <ImagePlus className="w-3.5 h-3.5" />
+                      <span>Subir Imagen</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/avif"
+                        className="sr-only"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          void handleUploadImageFile(file, 'galeria');
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => void loadStorageGallery()}
+                      disabled={storageLoading}
+                      className="h-9 px-3.5 rounded-lg border border-black bg-white text-black font-display text-[11px] font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#F5F5F5]"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${storageLoading ? 'animate-spin' : ''}`} />
+                      <span>Listar Storage</span>
+                    </button>
+                  </div>
+                </div>
+
+                {uploadProgress !== null && (
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-[11px] font-mono font-bold">
+                      <span>Comprimiendo y subiendo a {firebaseStorageBucketUrl}...</span>
+                      <span>{uploadProgress}%</span>
+                    </div>
+                    <div className="h-2 w-full bg-[#F5F5F5] border border-black rounded overflow-hidden">
+                      <div
+                        className="h-full bg-[#00FF00] transition-all"
+                        style={{ width: `${uploadProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {storageNotice && (
+                  <div className="bg-[#00FF00]/20 border border-[#026e00] rounded-lg px-3 py-2 text-xs font-semibold text-[#026e00]">
+                    {storageNotice}
+                  </div>
+                )}
+
+                {storageError && (
+                  <div className="bg-[#ba1a1a]/10 border border-[#ba1a1a] rounded-lg p-3 text-xs text-[#ba1a1a] font-medium space-y-2">
+                    <div>{storageError}</div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(storageRulesText);
+                            setCopiedStorageRules(true);
+                            window.setTimeout(() => setCopiedStorageRules(false), 2500);
+                          } catch {
+                            // Clipboard blocked
+                          }
+                        }}
+                        className="h-8 px-3 rounded border border-black bg-[#00FF00] text-black font-display text-[10px] font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {copiedStorageRules ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                        <span>{copiedStorageRules ? '¡Storage Rules Copiadas!' : 'Copiar storage.rules'}</span>
+                      </button>
+                      <a
+                        href={`https://console.firebase.google.com/project/${firebaseProjectId}/storage/rules`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="h-8 px-3 rounded border border-black bg-white text-black font-display text-[10px] font-bold uppercase inline-flex items-center gap-1.5 hover:bg-[#F5F5F5]"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>Abrir Storage → Rules</span>
+                      </a>
+                    </div>
+                  </div>
+                )}
+
+                {storageGallery.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                    {storageGallery.map((item) => (
+                      <div
+                        key={item.fullPath}
+                        className="border border-[#E5E5E5] rounded-lg overflow-hidden bg-[#F5F5F5] flex flex-col"
+                      >
+                        <div className="aspect-square bg-white">
+                          <ResilientImage
+                            src={item.url}
+                            alt={item.name}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div className="p-2 flex items-center justify-between gap-1 text-[10px]">
+                          <span className="font-mono truncate text-[#5E5E5E]" title={item.name}>
+                            {item.name}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await deleteStoredProductImage(item.fullPath);
+                                setStorageGallery((prev) =>
+                                  prev.filter((g) => g.fullPath !== item.fullPath)
+                                );
+                                setStorageNotice('Archivo eliminado de Storage');
+                              } catch (err) {
+                                setStorageError(
+                                  err instanceof Error ? err.message : String(err)
+                                );
+                              }
+                            }}
+                            aria-label={`Eliminar ${item.name}`}
+                            className="text-[#707070] hover:text-[#ba1a1a] cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ==================== MODAL CREAR / EDITAR SNEAKER ==================== */}
+      {editingProduct && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={isCreatingProduct ? 'Nuevo Sneaker' : 'Editar Sneaker'}
+          onClick={() => setEditingProduct(null)}
+        >
+          <div
+            className="w-full max-w-2xl bg-white border-[1.5px] border-black rounded-xl max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-black flex items-center justify-between shrink-0">
+              <h2 className="font-display text-lg font-bold uppercase tracking-[-0.02em]">
+                {isCreatingProduct ? 'Agregar Nuevo Sneaker' : `Editar: ${editingProduct.name}`}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setEditingProduct(null)}
+                aria-label="Cerrar editor"
+                className="h-9 w-9 rounded border border-black flex items-center justify-center hover:bg-[#00FF00] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              id="admin-product-form"
+              onSubmit={handleProductFormSubmit}
+              className="p-6 overflow-y-auto space-y-4 text-xs"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-bold uppercase tracking-[0.06em] mb-1">
+                    Nombre del Modelo *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editingProduct.name}
+                    onChange={(e) =>
+                      setEditingProduct({ ...editingProduct, name: e.target.value })
+                    }
+                    placeholder="Cali Pulse Runner Volt"
+                    className="w-full h-10 px-3 rounded-lg border border-black text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold uppercase tracking-[0.06em] mb-1">
+                    Marca / Línea *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editingProduct.brand}
+                    onChange={(e) =>
+                      setEditingProduct({ ...editingProduct, brand: e.target.value })
+                    }
+                    className="w-full h-10 px-3 rounded-lg border border-black text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold uppercase tracking-[0.06em] mb-1">
+                    SKU
+                  </label>
+                  <input
+                    type="text"
+                    value={editingProduct.sku}
+                    onChange={(e) =>
+                      setEditingProduct({ ...editingProduct, sku: e.target.value })
+                    }
+                    className="w-full h-10 px-3 rounded-lg border border-black font-mono text-sm uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold uppercase tracking-[0.06em] mb-1">
+                    Colorway
+                  </label>
+                  <input
+                    type="text"
+                    value={editingProduct.colorway}
+                    onChange={(e) =>
+                      setEditingProduct({ ...editingProduct, colorway: e.target.value })
+                    }
+                    className="w-full h-10 px-3 rounded-lg border border-black text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block font-bold uppercase tracking-[0.06em] mb-1">
+                    Categoría
+                  </label>
+                  <select
+                    value={editingProduct.category}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        category: e.target.value as SneakerCategory,
+                      })
+                    }
+                    className="w-full h-10 px-3 rounded-lg border border-black bg-white font-semibold"
+                  >
+                    {CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold uppercase tracking-[0.06em] mb-1">
+                    Género
+                  </label>
+                  <select
+                    value={editingProduct.gender}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        gender: e.target.value as 'Hombre' | 'Mujer' | 'Unisex',
+                      })
+                    }
+                    className="w-full h-10 px-3 rounded-lg border border-black bg-white font-semibold"
+                  >
+                    <option value="Hombre">Hombre</option>
+                    <option value="Mujer">Mujer</option>
+                    <option value="Unisex">Unisex</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold uppercase tracking-[0.06em] mb-1">
+                    Etiqueta Destacada
+                  </label>
+                  <select
+                    value={editingProduct.badge ?? ''}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        badge: (e.target.value || undefined) as Sneaker['badge'],
+                      })
+                    }
+                    className="w-full h-10 px-3 rounded-lg border border-black bg-white font-semibold"
+                  >
+                    <option value="">Sin etiqueta</option>
+                    <option value="NUEVO DROP">NUEVO DROP</option>
+                    <option value="MÁS VENDIDO">MÁS VENDIDO</option>
+                    <option value="EXCLUSIVO">EXCLUSIVO</option>
+                    <option value="SOLO 3 PARES">SOLO 3 PARES</option>
+                    <option value="ARCHIVO">ARCHIVO</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Precios y Ofertas */}
+              <div className="bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg p-4 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block font-bold uppercase tracking-[0.06em] mb-1">
+                      Precio Venta (COP)
+                    </label>
+                    <input
+                      type="number"
+                      min={10000}
+                      step={1000}
+                      value={editingProduct.priceCop}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          priceCop: Number(e.target.value),
+                        })
+                      }
+                      className="w-full h-10 px-3 rounded-lg border border-black bg-white font-mono text-sm tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold uppercase tracking-[0.06em] mb-1">
+                      % Descuento (si Oferta)
+                    </label>
+                    <input
+                      type="number"
+                      min={5}
+                      max={80}
+                      disabled={!editingProduct.isOffer}
+                      value={editingProduct.discountPercent ?? 20}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          discountPercent: Number(e.target.value),
+                        })
+                      }
+                      className="w-full h-10 px-3 rounded-lg border border-black bg-white font-mono text-sm tabular-nums disabled:opacity-45"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold uppercase tracking-[0.06em] mb-1">
+                      Precio Antes (COP)
+                    </label>
+                    <input
+                      type="number"
+                      min={10000}
+                      step={1000}
+                      disabled={!editingProduct.isOffer}
+                      value={
+                        editingProduct.originalPriceCop ??
+                        Math.round(editingProduct.priceCop * 1.25)
+                      }
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          originalPriceCop: Number(e.target.value),
+                        })
+                      }
+                      className="w-full h-10 px-3 rounded-lg border border-black bg-white font-mono text-sm tabular-nums disabled:opacity-45"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-4 pt-1">
+                  <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(editingProduct.isNew)}
+                      onChange={(e) =>
+                        setEditingProduct({ ...editingProduct, isNew: e.target.checked })
+                      }
+                      className="w-4 h-4 accent-black"
+                    />
+                    <span>Nuevo Lanzamiento</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(editingProduct.isBestSeller)}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          isBestSeller: e.target.checked,
+                        })
+                      }
+                      className="w-4 h-4 accent-black"
+                    />
+                    <span>Más Vendido</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(editingProduct.isOffer)}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          isOffer: e.target.checked,
+                          discountPercent: e.target.checked
+                            ? editingProduct.discountPercent ?? 20
+                            : undefined,
+                          originalPriceCop: e.target.checked
+                            ? editingProduct.originalPriceCop ??
+                              Math.round(editingProduct.priceCop * 1.25)
+                            : undefined,
+                        })
+                      }
+                      className="w-4 h-4 accent-black"
+                    />
+                    <span>En Special Sale / Oferta</span>
+                  </label>
+                </div>
+              </div>
+
+              {/* Imagen de Estudio + Firebase Storage */}
+              <div className="space-y-3 border border-[#E5E5E5] rounded-lg p-4 bg-[#F5F5F5]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <label className="block font-bold uppercase tracking-[0.06em] text-black">
+                      Fotografía del Producto (Firebase Storage)
+                    </label>
+                    <span className="text-[10px] font-mono text-[#026e00]">
+                      {firebaseStorageBucketUrl}/sneakers
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="h-9 px-3 rounded-lg border border-black bg-[#00FF00] text-black font-display text-[11px] font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer hover:bg-black hover:text-[#00FF00] transition-colors">
+                      <ImagePlus className="w-3.5 h-3.5" />
+                      <span>Subir Foto</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/avif"
+                        className="sr-only"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          void handleUploadImageFile(
+                            file,
+                            editingProduct.sku || editingProduct.name || 'sneaker',
+                            (url) =>
+                              setEditingProduct((prev) =>
+                                prev ? { ...prev, image: url } : prev
+                              )
+                          );
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !showStoragePicker;
+                        setShowStoragePicker(next);
+                        if (next && storageGallery.length === 0) {
+                          void loadStorageGallery();
+                        }
+                      }}
+                      className="h-9 px-3 rounded-lg border border-black bg-white text-black font-display text-[11px] font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#F5F5F5]"
+                    >
+                      <HardDrive className="w-3.5 h-3.5" />
+                      <span>{showStoragePicker ? 'Ocultar Storage' : 'Ver Storage'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {uploadProgress !== null && (
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-[11px] font-mono font-bold">
+                      <span>Comprimiendo y subiendo imagen a Storage...</span>
+                      <span>{uploadProgress}%</span>
+                    </div>
+                    <div className="h-2 w-full bg-white border border-black rounded overflow-hidden">
+                      <div
+                        className="h-full bg-[#00FF00] transition-all"
+                        style={{ width: `${uploadProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {storageNotice && (
+                  <div className="bg-[#00FF00]/20 border border-[#026e00] rounded px-3 py-1.5 text-[11px] font-semibold text-[#026e00]">
+                    {storageNotice}
+                  </div>
+                )}
+
+                {storageError && (
+                  <div className="bg-[#ba1a1a]/10 border border-[#ba1a1a] rounded p-2.5 text-[11px] font-medium text-[#ba1a1a] space-y-2">
+                    <div>{storageError}</div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(storageRulesText);
+                            setCopiedStorageRules(true);
+                            window.setTimeout(() => setCopiedStorageRules(false), 2500);
+                          } catch {
+                            // Clipboard blocked
+                          }
+                        }}
+                        className="h-7 px-2.5 rounded border border-black bg-[#00FF00] text-black font-display text-[10px] font-bold uppercase inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {copiedStorageRules ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                        <span>{copiedStorageRules ? '¡Copiadas!' : 'Copiar storage.rules'}</span>
+                      </button>
+                      <a
+                        href={`https://console.firebase.google.com/project/${firebaseProjectId}/storage/rules`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="h-7 px-2.5 rounded border border-black bg-white text-black font-display text-[10px] font-bold uppercase inline-flex items-center gap-1 hover:bg-[#F5F5F5]"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>Abrir Storage → Rules</span>
+                      </a>
+                    </div>
+                  </div>
+                )}
+
+                {/* Vista previa y URL directa */}
+                <div className="flex items-center gap-3">
+                  <div className="w-16 h-16 rounded-lg border border-black bg-white overflow-hidden shrink-0">
+                    <ResilientImage
+                      src={editingProduct.image}
+                      alt={editingProduct.name || 'Vista previa'}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <label className="block text-[10px] font-bold uppercase text-[#707070] mb-1">
+                      URL de Imagen Activa
+                    </label>
+                    <input
+                      type="text"
+                      value={editingProduct.image}
+                      onChange={(e) =>
+                        setEditingProduct({ ...editingProduct, image: e.target.value })
+                      }
+                      placeholder="https://firebasestorage.googleapis.com/..."
+                      className="w-full h-9 px-2.5 rounded border border-black bg-white font-mono text-[11px]"
+                    />
+                  </div>
+                </div>
+
+                {showStoragePicker && (
+                  <div className="bg-white border border-[#E5E5E5] rounded-lg p-3 space-y-2">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold uppercase text-black">
+                        Archivos en gs://worldtenniscali-551d9.firebasestorage.app
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void loadStorageGallery()}
+                        className="text-[#026e00] font-bold uppercase cursor-pointer"
+                      >
+                        {storageLoading ? 'Cargando...' : 'Actualizar'}
+                      </button>
+                    </div>
+                    {storageGallery.length === 0 ? (
+                      <p className="text-[11px] text-[#707070]">
+                        {storageLoading
+                          ? 'Consultando bucket...'
+                          : 'No hay imágenes subidas aún en /sneakers/ o requiere publicar storage.rules.'}
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+                        {storageGallery.map((item) => {
+                          const selected = editingProduct.image === item.url;
+                          return (
+                            <button
+                              key={item.fullPath}
+                              type="button"
+                              onClick={() =>
+                                setEditingProduct({ ...editingProduct, image: item.url })
+                              }
+                              title={item.name}
+                              className={`aspect-square rounded-lg overflow-hidden border-2 cursor-pointer ${
+                                selected ? 'border-[#00FF00] ring-1 ring-black' : 'border-[#E5E5E5]'
+                              }`}
+                            >
+                              <ResilientImage
+                                src={item.url}
+                                alt={item.name}
+                                className="w-full h-full object-cover"
+                              />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div>
+                  <span className="block text-[10px] font-bold uppercase tracking-[0.06em] text-[#707070] mb-1.5">
+                    O elige una fotografía de estudio base
+                  </span>
+                  <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
+                    {LOCAL_PRODUCT_IMAGES.map((img) => {
+                      const selected = editingProduct.image === img.src;
+                      return (
+                        <button
+                          key={img.src}
+                          type="button"
+                          onClick={() =>
+                            setEditingProduct({ ...editingProduct, image: img.src })
+                          }
+                          title={img.label}
+                          className={`aspect-square rounded-lg overflow-hidden border-2 cursor-pointer ${
+                            selected ? 'border-[#00FF00] ring-1 ring-black' : 'border-[#E5E5E5]'
+                          }`}
+                        >
+                          <ResilientImage
+                            src={img.src}
+                            alt={img.label}
+                            className="w-full h-full object-cover"
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Tallas disponibles */}
+              <div>
+                <label className="block font-bold uppercase tracking-[0.06em] mb-2">
+                  Curva de Tallas COL Disponibles
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {editingProduct.sizes.map((sz, idx) => (
+                    <button
+                      key={sz.size}
+                      type="button"
+                      onClick={() => {
+                        const nextSizes = [...editingProduct.sizes];
+                        nextSizes[idx] = { ...sz, inStock: !sz.inStock };
+                        setEditingProduct({ ...editingProduct, sizes: nextSizes });
+                      }}
+                      className={`h-10 min-w-[54px] px-2.5 rounded-lg border font-mono text-xs font-bold cursor-pointer ${
+                        sz.inStock
+                          ? 'border-black bg-[#00FF00] text-black'
+                          : 'border-[#E5E5E5] bg-[#F5F5F5] text-[#9A9A9A] line-through'
+                      }`}
+                    >
+                      {sz.colSize}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold uppercase tracking-[0.06em] mb-1">
+                  Descripción
+                </label>
+                <textarea
+                  rows={2}
+                  value={editingProduct.description}
+                  onChange={(e) =>
+                    setEditingProduct({ ...editingProduct, description: e.target.value })
+                  }
+                  className="w-full p-3 rounded-lg border border-black text-xs"
+                />
+              </div>
+            </form>
+
+            <div className="px-6 py-4 border-t border-[#E5E5E5] bg-[#F5F5F5] flex flex-wrap items-center justify-between gap-3 shrink-0">
+              {firestoreSyncError ? (
+                <span className="text-[11px] font-medium text-[#ba1a1a]">
+                  Firestore bloqueado en Firebase Console — se guardará solo local hasta publicar <code className="font-mono font-bold">firestore.rules</code>.
+                </span>
+              ) : (
+                <span className="text-[11px] font-medium text-[#026e00]">
+                  Se guardará directamente en Firebase Firestore.
+                </span>
+              )}
+              <div className="flex items-center gap-3 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => setEditingProduct(null)}
+                  className="h-10 px-4 rounded-lg border border-black bg-white text-xs font-display font-bold uppercase cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  form="admin-product-form"
+                  className="h-10 px-6 rounded-lg border border-black bg-[#00FF00] text-black text-xs font-display font-bold uppercase hover:bg-black hover:text-[#00FF00] transition-colors cursor-pointer"
+                >
+                  {isCreatingProduct ? 'Publicar en Tienda' : 'Guardar Cambios'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== MODAL VENTA POS GRANADA ==================== */}
+      {posModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Registrar Venta POS"
+          onClick={() => setPosModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md bg-white border-[1.5px] border-black rounded-xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-black flex items-center justify-between">
+              <h2 className="font-display text-base font-bold uppercase">
+                Registrar Venta / Pedido POS
+              </h2>
+              <button
+                type="button"
+                onClick={() => setPosModalOpen(false)}
+                aria-label="Cerrar modal POS"
+                className="h-8 w-8 rounded border border-black flex items-center justify-center hover:bg-[#00FF00] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handlePosSubmit} className="p-5 space-y-3.5 text-xs">
+              <div>
+                <label className="block font-bold uppercase tracking-[0.06em] mb-1">
+                  Silueta
+                </label>
+                <select
+                  value={posProductId}
+                  onChange={(e) => setPosProductId(e.target.value)}
+                  className="w-full h-10 px-3 rounded-lg border border-black bg-white font-semibold"
+                >
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} — {formatCOPNumber(p.priceCop)} COP
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold uppercase tracking-[0.06em] mb-1">
+                    Talla (COL / US)
+                  </label>
+                  <select
+                    value={posSize}
+                    onChange={(e) => setPosSize(e.target.value as UsSize)}
+                    className="w-full h-10 px-3 rounded-lg border border-black bg-white font-mono font-bold"
+                  >
+                    {(Object.keys(SIZE_CONVERSION) as UsSize[]).map((us) => (
+                      <option key={us} value={us}>
+                        {SIZE_CONVERSION[us].eu} COL ({us})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold uppercase tracking-[0.06em] mb-1">
+                    Ciudad
+                  </label>
+                  <select
+                    value={posCity}
+                    onChange={(e) => setPosCity(e.target.value)}
+                    className="w-full h-10 px-3 rounded-lg border border-black bg-white font-semibold"
+                  >
+                    <option value="Cali">Cali</option>
+                    <option value="Bogotá">Bogotá</option>
+                    <option value="Medellín">Medellín</option>
+                    <option value="Barranquilla">Barranquilla</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold uppercase tracking-[0.06em] mb-1">
+                  Nombre del Cliente *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={posCustomerName}
+                  onChange={(e) => setPosCustomerName(e.target.value)}
+                  placeholder="Mateo Valencia"
+                  className="w-full h-10 px-3 rounded-lg border border-black text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold uppercase tracking-[0.06em] mb-1">
+                  WhatsApp / Teléfono
+                </label>
+                <input
+                  type="tel"
+                  value={posPhone}
+                  onChange={(e) => setPosPhone(e.target.value)}
+                  placeholder="+57 315 000 0000"
+                  className="w-full h-10 px-3 rounded-lg border border-black text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold uppercase tracking-[0.06em] mb-1">
+                    Entrega
+                  </label>
+                  <select
+                    value={posDelivery}
+                    onChange={(e) => setPosDelivery(e.target.value as DeliveryMethod)}
+                    className="w-full h-10 px-3 rounded-lg border border-black bg-white font-semibold"
+                  >
+                    <option value="granada-pickup">Retiro Granada</option>
+                    <option value="cali-same-day">Mismo Día Cali</option>
+                    <option value="national-express">Exprés Nacional</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold uppercase tracking-[0.06em] mb-1">
+                    Pago
+                  </label>
+                  <select
+                    value={posPayment}
+                    onChange={(e) => setPosPayment(e.target.value as PaymentMethod)}
+                    className="w-full h-10 px-3 rounded-lg border border-black bg-white font-semibold"
+                  >
+                    <option value="nequi-pse">Nequi / PSE</option>
+                    <option value="card">Tarjeta / Datáfono</option>
+                    <option value="contraentrega">Contraentrega</option>
+                  </select>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="h-11 w-full rounded-lg border border-black bg-[#00FF00] text-black font-display text-xs font-bold uppercase tracking-[0.08em] hover:bg-black hover:text-[#00FF00] transition-colors cursor-pointer"
+              >
+                Registrar Venta
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

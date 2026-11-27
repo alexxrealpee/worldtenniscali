@@ -1,0 +1,217 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Safety net por defecto: denegar todo lo no autorizado explícitamente
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (
+          (isVerifiedUser() || request.auth.token.firebase.sign_in_provider == 'google.com') &&
+          'email' in request.auth.token &&
+          request.auth.token.email is string &&
+          request.auth.token.email.lower() == 'alexxrealpee@gmail.com'
+        )
+      );
+    }
+
+    function isValidSneaker(data) {
+      return data.keys().hasAll(['id', 'sku', 'brand', 'name', 'category', 'gender', 'priceCop', 'image', 'description', 'sizes']) &&
+        data.keys().hasOnly([
+          'id', 'sku', 'brand', 'edition', 'name', 'category', 'gender',
+          'isNew', 'isBestSeller', 'isOffer', 'discountPercent', 'originalPriceCop',
+          'priceCop', 'image', 'colorway', 'badge', 'releaseDate', 'description',
+          'sizes', 'specs'
+        ]) &&
+        isValidId(data.id) &&
+        data.sku is string && data.sku.size() >= 1 && data.sku.size() <= 64 &&
+        data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 120 &&
+        (!('edition' in data) || (data.edition is string && data.edition.size() <= 120)) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.category in ['Drop Limitado', 'Running', 'Baloncesto', 'Trail', 'Archivo'] &&
+        data.gender in ['Hombre', 'Mujer', 'Unisex'] &&
+        (!('isNew' in data) || data.isNew is bool) &&
+        (!('isBestSeller' in data) || data.isBestSeller is bool) &&
+        (!('isOffer' in data) || data.isOffer is bool) &&
+        (!('discountPercent' in data) || (data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 95)) &&
+        (!('originalPriceCop' in data) || (data.originalPriceCop is number && data.originalPriceCop >= 0)) &&
+        data.priceCop is number && data.priceCop >= 0 &&
+        data.image is string && data.image.size() >= 1 && data.image.size() <= 1024 &&
+        (!('colorway' in data) || (data.colorway is string && data.colorway.size() <= 160)) &&
+        (!('badge' in data) || (data.badge is string && data.badge.size() <= 40)) &&
+        (!('releaseDate' in data) || (data.releaseDate is string && data.releaseDate.size() <= 64)) &&
+        data.description is string && data.description.size() <= 2000 &&
+        data.sizes is list && data.sizes.size() >= 1 && data.sizes.size() <= 20 && data.sizes[0] is map &&
+        (!('specs' in data) || (data.specs is list && data.specs.size() <= 20));
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll(['id', 'createdAt', 'customerName', 'city', 'address', 'deliveryMethod', 'paymentMethod', 'items', 'totalCop', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'createdAt', 'customerName', 'email', 'phone',
+          'city', 'address', 'deliveryMethod', 'paymentMethod', 'items',
+          'subtotalCop', 'discountCop', 'shippingCop', 'totalCop', 'status'
+        ]) &&
+        isValidId(data.id) &&
+        (!('userId' in data) || (data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128)) &&
+        data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 160 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        data.city is string && data.city.size() >= 1 && data.city.size() <= 80 &&
+        data.address is string && data.address.size() >= 1 && data.address.size() <= 240 &&
+        data.deliveryMethod in ['cali-same-day', 'national-express', 'granada-pickup'] &&
+        data.paymentMethod in ['nequi-pse', 'card', 'contraentrega'] &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 50 && data.items[0] is map &&
+        (!('subtotalCop' in data) || (data.subtotalCop is number && data.subtotalCop >= 0)) &&
+        (!('discountCop' in data) || (data.discountCop is number && data.discountCop >= 0)) &&
+        (!('shippingCop' in data) || (data.shippingCop is number && data.shippingCop >= 0)) &&
+        data.totalCop is number && data.totalCop >= 0 &&
+        data.status is string && data.status.size() >= 1 && data.status.size() <= 80;
+    }
+
+    function isValidReservation(data) {
+      return data.keys().hasAll(['id', 'createdAt', 'fullName', 'email', 'phone', 'preferredSize', 'visitType', 'dateSlot']) &&
+        data.keys().hasOnly(['id', 'userId', 'createdAt', 'fullName', 'email', 'phone', 'preferredSize', 'visitType', 'dateSlot', 'status']) &&
+        isValidId(data.id) &&
+        (!('userId' in data) || (data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128)) &&
+        data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 160 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 40 &&
+        data.preferredSize is string && data.preferredSize.size() >= 1 && data.preferredSize.size() <= 16 &&
+        data.visitType in ['Sorteo de Drop', 'Prueba Privada en Tienda'] &&
+        data.dateSlot is string && data.dateSlot.size() >= 1 && data.dateSlot.size() <= 64 &&
+        (!('status' in data) || data.status in ['Pendiente', 'Confirmada', 'Asistió', 'Cancelada']);
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll(['freeShippingThresholdCop', 'promoCode', 'promoDiscountPercent', 'topAnnouncement']) &&
+        data.keys().hasOnly(['freeShippingThresholdCop', 'promoCode', 'promoDiscountPercent', 'topAnnouncement']) &&
+        data.freeShippingThresholdCop is number && data.freeShippingThresholdCop >= 0 &&
+        data.promoCode is string && data.promoCode.size() >= 1 && data.promoCode.size() <= 32 &&
+        data.promoDiscountPercent is number && data.promoDiscountPercent >= 0 && data.promoDiscountPercent <= 90 &&
+        data.topAnnouncement is string && data.topAnnouncement.size() >= 1 && data.topAnnouncement.size() <= 160;
+    }
+
+    function isValidCustomerProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'fullName', 'email', 'phone', 'city', 'address', 'preferredColSize', 'role', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == userId && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 160 &&
+        data.email is string && data.email.size() <= 160 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 80)) &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 240)) &&
+        (!('preferredColSize' in data) || (data.preferredColSize is string && data.preferredColSize.size() <= 16)) &&
+        data.role == 'customer' &&
+        data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64 &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    // Documento de prueba de conexión usado por testFirestoreConnection()
+    match /test/{docId} {
+      allow get: if true;
+      allow write: if false;
+    }
+
+    // Catálogo público para compradores; escritura exclusiva de Admin
+    match /products/{productId} {
+      allow get, list: if true;
+      allow create, update: if isAdmin() && isValidId(productId) && isValidSneaker(incoming()) && incoming().id == productId;
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // Configuración global de tienda
+    match /settings/{settingId} {
+      allow get, list: if true;
+      allow create, update: if isAdmin() && isValidId(settingId) && isValidSettings(incoming());
+      allow delete: if false;
+    }
+
+    // Pedidos con aislamiento estricto de PII
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && (isAdmin() || (isSignedIn() && existing().get('userId', '') == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(orderId) && isValidOrder(incoming()) && incoming().id == orderId && (
+        isAdmin() ||
+        (!('userId' in incoming()) || (isSignedIn() && incoming().userId == request.auth.uid))
+      );
+      allow update: if isAdmin() && isValidId(orderId) && isValidOrder(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'address', 'city']);
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // Reservas Tienda Granada con aislamiento estricto de PII
+    match /reservations/{reservationId} {
+      allow get: if isValidId(reservationId) && (isAdmin() || (isSignedIn() && existing().get('userId', '') == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(reservationId) && isValidReservation(incoming()) && incoming().id == reservationId && (
+        isAdmin() ||
+        (!('userId' in incoming()) || (isSignedIn() && incoming().userId == request.auth.uid))
+      );
+      allow update: if isAdmin() && isValidId(reservationId) && isValidReservation(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isAdmin() && isValidId(reservationId);
+    }
+
+    // Registro de administradores (solo lectura propia o por admin)
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(userId) &&
+        incoming().keys().hasAll(['email', 'role']) &&
+        incoming().keys().hasOnly(['email', 'role', 'updatedAt']) &&
+        incoming().email is string && incoming().email.size() >= 3 && incoming().email.size() <= 160 &&
+        incoming().role == 'admin' &&
+        (!('updatedAt' in incoming()) || (incoming().updatedAt is string && incoming().updatedAt.size() <= 64));
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Perfiles privados de clientes registrados (solo dueño o admin)
+    match /customers/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isSignedIn() && request.auth.uid == userId && isValidCustomerProfile(incoming(), userId);
+      allow update: if isValidId(userId) && isSignedIn() && isValidCustomerProfile(incoming(), userId) && (
+        isAdmin() ||
+        (
+          request.auth.uid == userId &&
+          incoming().uid == existing().uid &&
+          incoming().role == existing().role &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().email == existing().email &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'city', 'address', 'preferredColSize', 'updatedAt'])
+        )
+      );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+  }
+}
