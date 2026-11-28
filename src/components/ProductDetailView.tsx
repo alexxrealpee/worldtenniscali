@@ -82,10 +82,10 @@ export function ProductDetailView({
     ? productPhotos.map((src, i) => ({
         src,
         label: PHOTO_LABELS[i] ?? `Foto ${i + 1}`,
-        scaleClass: 'object-cover scale-100',
+        scaleClass: 'object-contain scale-100',
       }))
     : [
-    { src: sneaker.image, label: 'Vista Perfil', scaleClass: 'object-cover scale-100' },
+    { src: sneaker.image, label: 'Vista Perfil', scaleClass: 'object-contain scale-100' },
     { src: sneaker.image, label: 'Detalle Talón', scaleClass: 'object-cover scale-125 object-right' },
     { src: sneaker.image, label: 'Detalle Puntera', scaleClass: 'object-cover scale-125 object-left' },
     {
@@ -212,11 +212,12 @@ export function ProductDetailView({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
           {/* Columna Izquierda: Galería + Miniaturas */}
           <div className="lg:col-span-6 flex flex-col gap-3 lg:sticky lg:top-20">
-            <div className="relative bg-[#F5F5F5] border border-[#E5E5E5] rounded-2xl overflow-hidden aspect-[4/3]">
+            <div className="relative bg-[#F5F5F5] border border-[#E5E5E5] rounded-2xl overflow-hidden aspect-square sm:aspect-[4/3]">
               <ResilientImage
                 src={activeFrame.src}
                 alt={`${sneaker.name} — ${activeFrame.label}`}
-                className={`w-full h-full transition-transform duration-300 ${activeFrame.scaleClass}`}
+                loading="eager"
+                className={`absolute inset-0 w-full h-full transition-transform duration-300 ${activeFrame.scaleClass}`}
                 fallbackLabel={sneaker.name}
               />
 
