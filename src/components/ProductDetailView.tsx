@@ -616,24 +616,24 @@ export function ProductDetailView({
             </button>
           </div>
 
-          <div className="flex md:grid md:grid-cols-3 gap-4 overflow-x-auto md:overflow-visible snap-x pb-2 md:pb-0">
+          <div className="flex md:grid md:grid-cols-3 gap-3 md:gap-4 overflow-x-auto md:overflow-visible snap-x snap-mandatory -mx-4 px-4 sm:mx-0 sm:px-0 scroll-px-4 pb-2 md:pb-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {relatedSneakers.map((item) => {
               const firstSize = item.sizes.find((s) => s.inStock)?.size ?? 'US 9';
               return (
                 <article
                   key={item.id}
-                  className="min-w-[205px] md:min-w-0 snap-start border border-[#E5E5E5] hover:border-black rounded-xl p-3 bg-white flex flex-col justify-between gap-3 shrink-0 md:shrink transition-colors"
+                  className="w-[58vw] max-w-[230px] sm:w-[240px] sm:max-w-none md:w-auto min-w-0 snap-start border border-[#E5E5E5] hover:border-black rounded-xl p-2.5 md:p-3 bg-white flex flex-col justify-between gap-2.5 md:gap-3 shrink-0 md:shrink transition-colors"
                 >
                   <div>
                     <div
                       onClick={() => onSelectSneaker(item)}
-                      className="relative bg-[#F5F5F5] rounded-lg aspect-[4/3] overflow-hidden cursor-pointer mb-2.5"
+                      className="relative bg-[#F5F5F5] rounded-lg aspect-square md:aspect-[4/3] overflow-hidden cursor-pointer mb-2.5"
                     >
                       <ResilientImage
                         src={getProductThumb(item)}
                         fallbackSrc={item.image}
                         alt={item.name}
-                        className="w-full h-full object-cover object-center"
+                        className="absolute inset-0 w-full h-full object-cover object-center"
                       />
                       <span className="absolute top-2 left-2 bg-black text-[#00FF00] font-display text-[9px] font-bold uppercase px-1.5 py-0.5 rounded">
                         {item.category}
@@ -649,8 +649,17 @@ export function ProductDetailView({
                     >
                       {item.name}
                     </button>
-                    <div className="font-display text-sm font-bold tabular-nums text-black mt-0.5">
-                      {formatCOP(item.priceCop)}
+                    <div className="flex items-baseline gap-1.5 mt-0.5">
+                      <span
+                        className={`font-display text-sm font-bold tabular-nums ${item.isOffer ? 'text-[#ba1a1a]' : 'text-black'}`}
+                      >
+                        {formatCOP(item.priceCop)}
+                      </span>
+                      {item.isOffer && item.originalPriceCop ? (
+                        <span className="text-[10px] font-mono line-through text-[#9A9A9A] tabular-nums">
+                          {formatCOPNumber(item.originalPriceCop)}
+                        </span>
+                      ) : null}
                     </div>
                   </div>
 
