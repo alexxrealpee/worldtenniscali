@@ -2,6 +2,7 @@ import { Check, Heart, ShoppingBag } from 'lucide-react';
 import { useState } from 'react';
 import { Sneaker, UsSize } from '../types/store';
 import { formatCOPNumber } from '../utils/formatters';
+import { getProductThumb } from '../utils/productImages';
 import { ResilientImage } from './ResilientImage';
 
 interface ProductCardProps {
@@ -49,7 +50,8 @@ export function ProductCard({
           className="relative bg-[#F5F5F5] rounded-lg overflow-hidden aspect-[4/3] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00FF00]"
         >
           <ResilientImage
-            src={sneaker.image}
+            src={getProductThumb(sneaker)}
+            fallbackSrc={sneaker.image}
             alt={sneaker.name}
             className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-200 ease-out"
             fallbackLabel={sneaker.brand}

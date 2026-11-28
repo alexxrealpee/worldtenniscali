@@ -1,6 +1,7 @@
 import { ArrowRight, ShoppingBag } from 'lucide-react';
 import { Sneaker, UsSize } from '../types/store';
 import { formatCOPNumber } from '../utils/formatters';
+import { getProductThumb } from '../utils/productImages';
 import { ResilientImage } from './ResilientImage';
 
 interface SpecialSaleSectionProps {
@@ -66,7 +67,8 @@ export function SpecialSaleSection({
                     className="relative bg-[#F5F5F5] rounded-lg aspect-[16/10] overflow-hidden cursor-pointer mb-3 md:mb-4"
                   >
                     <ResilientImage
-                      src={sneaker.image}
+                      src={getProductThumb(sneaker)}
+                      fallbackSrc={sneaker.image}
                       alt={sneaker.name}
                       className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-200"
                     />

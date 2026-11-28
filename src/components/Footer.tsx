@@ -45,7 +45,7 @@ export function Footer({ onNavigateHome, onOpenOrders }: FooterProps) {
               className="inline-flex items-center gap-1 hover:text-black cursor-pointer"
             >
               <CreditCard className="w-3.5 h-3.5 text-[#707070]" />
-              <span>PSE / NEQUI</span>
+              <span>PSE / NEQUI / ADDI</span>
             </button>
           </div>
 

@@ -20,6 +20,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { useState } from 'react';
+import { getProductImages, getProductThumb } from '../utils/productImages';
 import { Sneaker, UsSize } from '../types/store';
 import { formatCOP, formatCOPNumber, SIZE_CONVERSION } from '../utils/formatters';
 import { ResilientImage } from './ResilientImage';
@@ -70,8 +71,17 @@ export function ProductDetailView({
   const colNumber = selectedSizeObj?.colSize ?? SIZE_CONVERSION[selectedSize].eu;
   const installmentCop = Math.round(sneaker.priceCop / 3);
 
-  // Galería de 4 ángulos/vistas usando imágenes reales del catálogo
-  const galleryFrames = [
+  // Si el producto tiene varias fotos reales, la galería las muestra;
+  // con una sola foto se arman vistas de detalle a partir de ella.
+  const productPhotos = getProductImages(sneaker);
+  const PHOTO_LABELS = ['Foto principal', 'Foto 2', 'Foto 3'];
+  const galleryFrames = productPhotos.length > 1
+    ? productPhotos.map((src, i) => ({
+        src,
+        label: PHOTO_LABELS[i] ?? `Foto ${i + 1}`,
+        scaleClass: 'object-cover scale-100',
+      }))
+    : [
     { src: sneaker.image, label: 'Vista Perfil', scaleClass: 'object-cover scale-100' },
     { src: sneaker.image, label: 'Detalle Talón', scaleClass: 'object-cover scale-125 object-right' },
     { src: sneaker.image, label: 'Detalle Puntera', scaleClass: 'object-cover scale-125 object-left' },
@@ -81,6 +91,7 @@ export function ProductDetailView({
       scaleClass: 'object-cover scale-105',
     },
   ];
+  const activeFrame = galleryFrames[Math.min(activeThumbIdx, galleryFrames.length - 1)];
 
   const handleAdd = (openDrawer = false) => {
     onAddToBag(sneaker, selectedSize, openDrawer);
@@ -200,9 +211,9 @@ export function ProductDetailView({
           <div className="lg:col-span-6 flex flex-col gap-3 lg:sticky lg:top-20">
             <div className="relative bg-[#F5F5F5] border border-[#E5E5E5] rounded-2xl overflow-hidden aspect-[4/3]">
               <ResilientImage
-                src={galleryFrames[activeThumbIdx].src}
-                alt={`${sneaker.name} — ${galleryFrames[activeThumbIdx].label}`}
-                className={`w-full h-full transition-transform duration-300 ${galleryFrames[activeThumbIdx].scaleClass}`}
+                src={activeFrame.src}
+                alt={`${sneaker.name} — ${activeFrame.label}`}
+                className={`w-full h-full transition-transform duration-300 ${activeFrame.scaleClass}`}
                 fallbackLabel={sneaker.name}
               />
 
@@ -591,7 +602,8 @@ export function ProductDetailView({
                       className="relative bg-[#F5F5F5] rounded-lg aspect-[4/3] overflow-hidden cursor-pointer mb-2.5"
                     >
                       <ResilientImage
-                        src={item.image}
+                        src={getProductThumb(item)}
+                        fallbackSrc={item.image}
                         alt={item.name}
                         className="w-full h-full object-cover object-center"
                       />
@@ -733,7 +745,7 @@ export function ProductDetailView({
               <X className="w-5 h-5" />
             </button>
             <ResilientImage
-              src={galleryFrames[activeThumbIdx].src}
+              src={activeFrame.src}
               alt={`${sneaker.name} vista ampliada`}
               className="w-full h-auto max-h-[80vh] object-contain"
             />

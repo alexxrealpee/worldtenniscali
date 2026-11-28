@@ -11,6 +11,9 @@ import { AdminPanelView, AdminSection } from './components/AdminPanelView';
 import { CartDrawer } from './components/CartDrawer';
 import { CatalogGalleryView } from './components/CatalogGalleryView';
 import { CategorySplitSection } from './components/CategorySplitSection';
+import { BrandShowcase } from './components/BrandShowcase';
+import { AddiPaymentSection } from './components/AddiPaymentSection';
+import { BrandEntry, matchesBrand } from './data/brands';
 import { FlagshipEditorial } from './components/FlagshipEditorial';
 import { Footer } from './components/Footer';
 import { ActivePage, HeaderChrome, NavHighlight } from './components/HeaderChrome';
@@ -44,6 +47,10 @@ import {
   subscribeCustomerReservations,
   subscribeOrders,
   subscribePublicProducts,
+  subscribeCatalogSnapshot,
+  fetchAllProductsFromServer,
+  publishCatalogSnapshot,
+  catalogSignature,
   subscribeReservations,
   subscribeStoreSettings,
   testFirestoreConnection,
@@ -130,6 +137,7 @@ export default function App() {
   const [offersOnly, setOffersOnly] = useState(false);
   const [sortOption, setSortOption] = useState<SortOption>('featured');
   const [searchQuery, setSearchQuery] = useState('');
+  const [brandFilter, setBrandFilter] = useState<BrandEntry | null>(null);
 
   const [cart, setCart] = useState<CartItem[]>(() => loadStorage('wtc_cart', []));
   const [wishlistIds, setWishlistIds] = useState<string[]>(() =>
@@ -238,24 +246,52 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const unsubProducts = subscribePublicProducts(
-      (cloudProducts) => {
-        setCloudProductIds(new Set(cloudProducts.map((p) => p.id)));
-        setCloudProductsLoaded(true);
-        if (cloudProducts.length > 0) {
-          setProducts(cloudProducts);
-        }
-        setFirestoreSyncError(null);
-      },
-      (err) => {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (msg.includes('permission') || msg.includes('Missing or insufficient')) {
-          setFirestoreSyncError(
-            'Permisos de Firestore pendientes para lectura de catálogo y pedidos'
-          );
-        }
+    const handleCloudProducts = (cloudProducts: Sneaker[]) => {
+      setCloudProductIds(new Set(cloudProducts.map((p) => p.id)));
+      setCloudProductsLoaded(true);
+      // Si es el mismo catálogo que este admin acaba de publicar, no se reemplaza el estado
+      // local (podría borrar una edición hecha mientras se publicaba)
+      const isOwnPublish =
+        lastCatalogSignatureRef.current !== null &&
+        catalogSignature(cloudProducts) === lastCatalogSignatureRef.current;
+      if (cloudProducts.length > 0 && !isOwnPublish) {
+        setProducts(cloudProducts);
       }
-    );
+      setFirestoreSyncError(null);
+    };
+    const handleProductsError = (err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('permission') || msg.includes('Missing or insufficient')) {
+        setFirestoreSyncError('Permisos de Firestore pendientes para lectura de catálogo y pedidos');
+      }
+    };
+
+    // Tienda y admin leen el catálogo empaquetado (~4 lecturas en vez de 1 por producto,
+    // y 1 sola si no cambió desde la última visita). La colección completa solo se lee
+    // si aún no existe el catálogo empaquetado, o bajo demanda desde el admin.
+    let unsubProducts: () => void = () => {};
+    if (authReady) {
+      {
+        let unsubFallback: (() => void) | null = null;
+        const unsubCatalog = subscribeCatalogSnapshot(
+          (catalog) => {
+            if (catalog) {
+              unsubFallback?.();
+              unsubFallback = null;
+              handleCloudProducts(catalog);
+            } else if (!unsubFallback) {
+              // Aún no hay catálogo empaquetado: se lee la colección como antes
+              unsubFallback = subscribePublicProducts(handleCloudProducts, handleProductsError);
+            }
+          },
+          handleProductsError
+        );
+        unsubProducts = () => {
+          unsubCatalog();
+          unsubFallback?.();
+        };
+      }
+    }
 
     const unsubSettings = subscribeStoreSettings(
       (cloudSettings) => {
@@ -272,7 +308,41 @@ export default function App() {
       unsubProducts();
       unsubSettings();
     };
-  }, [syncNonce]);
+  }, [syncNonce, authReady]);
+
+  // Admin: relee toda la colección (1 lectura por producto) y regenera el catálogo empaquetado
+  const handleReloadAllProducts = async () => {
+    try {
+      const all = await fetchAllProductsFromServer();
+      setProducts(all);
+      setCloudProductIds(new Set(all.map((p) => p.id)));
+      setCloudProductsLoaded(true);
+      await publishCatalogSnapshot(all);
+      lastCatalogSignatureRef.current = catalogSignature(all);
+      showToast(`${all.length} productos releídos de Firestore y catálogo actualizado`);
+    } catch (err) {
+      setFirestoreSyncError(formatSyncError(err));
+      showToast('No se pudo releer la colección de productos');
+    }
+  };
+
+  // Admin: mantiene al día el catálogo empaquetado (unos segundos después del último cambio)
+  const lastCatalogSignatureRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isAdminUser || !cloudProductsLoaded || products.length === 0) return;
+    const timer = window.setTimeout(() => {
+      const signature = catalogSignature(products);
+      if (signature === lastCatalogSignatureRef.current) return;
+      publishCatalogSnapshot(products)
+        .then(() => {
+          lastCatalogSignatureRef.current = signature;
+        })
+        .catch(() => {
+          // Se reintenta en el próximo cambio
+        });
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [products, isAdminUser, cloudProductsLoaded]);
 
   useEffect(() => {
     if (!authReady || !firebaseUser || !isAdminUser || !emailVerifiedState) return;
@@ -432,6 +502,9 @@ export default function App() {
       if (genderFilter === 'Mujer' && s.gender !== 'Mujer' && s.gender !== 'Unisex') {
         return false;
       }
+      if (genderFilter === 'Unisex' && s.gender !== 'Unisex') {
+        return false;
+      }
       if (collectionMode === 'nuevos' && !s.isNew) return false;
       if (collectionMode === 'ofertas' && !s.isOffer) return false;
 
@@ -467,6 +540,9 @@ export default function App() {
       if (genderFilter === 'Mujer' && s.gender !== 'Mujer' && s.gender !== 'Unisex') {
         return false;
       }
+      if (genderFilter === 'Unisex' && s.gender !== 'Unisex') {
+        return false;
+      }
       if (categoryFilter !== 'Todos' && s.category !== categoryFilter) {
         return false;
       }
@@ -488,6 +564,7 @@ export default function App() {
         const haystack = `${s.name} ${s.brand} ${s.edition} ${s.sku} ${s.category} ${s.colorway} ${s.gender}`.toLowerCase();
         if (!haystack.includes(query)) return false;
       }
+      if (brandFilter && !matchesBrand(s, brandFilter)) return false;
       return true;
     });
 
@@ -508,6 +585,7 @@ export default function App() {
     immediateStockOnly,
     searchQuery,
     sortOption,
+    brandFilter,
   ]);
 
   const catalogTitle = useMemo(() => {
@@ -515,6 +593,7 @@ export default function App() {
     if (collectionMode === 'nuevos') return 'LANZAMIENTOS';
     if (genderFilter === 'Hombre') return 'HOMBRE';
     if (genderFilter === 'Mujer') return 'MUJER';
+    if (genderFilter === 'Unisex') return 'UNISEX';
     return 'CATÁLOGO';
   }, [genderFilter, collectionMode, offersOnly]);
 
@@ -608,6 +687,16 @@ export default function App() {
     setCollectionMode('all');
     setSortOption('featured');
     setSearchQuery('');
+    setBrandFilter(null);
+  };
+
+  // "Tus marcas favoritas": abre el catálogo con esa marca
+  const handleShopBrand = (brand: BrandEntry) => {
+    handleResetCatalogFilters();
+    setBrandFilter(brand);
+    setActivePage('catalog');
+    setActiveNav('colecciones');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const formatSyncError = (err: unknown): string => {
@@ -721,6 +810,35 @@ export default function App() {
     }
   };
 
+  const handleImportProducts = async (
+    imported: Sneaker[],
+    onProgress?: (saved: number, total: number) => void,
+    verb = 'importados'
+  ): Promise<void> => {
+    if (imported.length === 0) return;
+    const byId = new Map(imported.map((p) => [p.id, p]));
+    setProducts((prev) => {
+      const updated = prev.map((p) => byId.get(p.id) ?? p);
+      const existingIds = new Set(prev.map((p) => p.id));
+      const added = imported.filter((p) => !existingIds.has(p.id));
+      return [...added, ...updated];
+    });
+    try {
+      await seedProductsToFirestore(imported, onProgress);
+      setCloudProductIds((prev) => {
+        const next = new Set(prev);
+        imported.forEach((p) => next.add(p.id));
+        return next;
+      });
+      setFirestoreSyncError(null);
+      showToast(`${imported.length} productos ${verb} en Firebase`);
+    } catch (err) {
+      setFirestoreSyncError(formatSyncError(err));
+      showToast(`${verb[0].toUpperCase()}${verb.slice(1)} solo localmente — no se pudo escribir en Firestore`);
+      throw err;
+    }
+  };
+
   const handleAddMissingPageProductsToCloud = async () => {
     const missingFromCloud = SNEAKERS.filter((p) => !cloudProductIds.has(p.id));
     if (missingFromCloud.length === 0) {
@@ -742,13 +860,10 @@ export default function App() {
     }
   };
 
+  // Guarda el pedido en Firestore; si falla, el carrito no se vacía y se avisa al cliente
   const handlePlaceOrder = async (order: Order) => {
+    await saveOrderToFirestore(order);
     setOrders((prev) => [order, ...prev]);
-    try {
-      await saveOrderToFirestore(order);
-    } catch {
-      // Mantiene respaldo local si el cliente aún no tiene sesión o reglas activas
-    }
   };
 
   const handleUpdateOrderStatus = async (orderId: string, status: OrderStatus) => {
@@ -841,6 +956,7 @@ export default function App() {
 
   const handleSelectNav = (nav: NavHighlight) => {
     setActiveNav(nav);
+    setBrandFilter(null);
     if (nav === 'admin') {
       setActivePage('admin');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -906,6 +1022,7 @@ export default function App() {
     setActivePage('catalog');
     setActiveNav(gender === 'Hombre' ? 'hombre' : 'mujer');
     setGenderFilter(gender);
+    setBrandFilter(null);
     setCategoryFilter('Todos');
     setSelectedColSize(null);
     setImmediateStockOnly(false);
@@ -1002,6 +1119,7 @@ export default function App() {
             title={catalogTitle}
             sneakers={catalogSneakers}
             totalCatalogCount={products.length}
+            allSneakers={products}
             genderFilter={genderFilter}
             categoryFilter={categoryFilter}
             selectedColSize={selectedColSize}
@@ -1023,6 +1141,8 @@ export default function App() {
             }}
             onChangeSort={setSortOption}
             onResetAllFilters={handleResetCatalogFilters}
+            brandLabel={brandFilter?.name ?? null}
+            onClearBrand={() => setBrandFilter(null)}
             onToggleWishlist={handleToggleWishlist}
             onSelectSneaker={handleSelectSneaker}
             onQuickBuy={(s, size) => handleAddToBag(s, size, true)}
@@ -1048,6 +1168,11 @@ export default function App() {
               cloudProductIds={cloudProductIds}
               missingPageProductsCount={missingPageProductsCount}
               onAddMissingPageProductsToCloud={handleAddMissingPageProductsToCloud}
+              onImportProducts={handleImportProducts}
+              onReloadAllProducts={handleReloadAllProducts}
+              onBulkSaveProducts={(list, onProgress) =>
+                handleImportProducts(list, onProgress, 'optimizados')
+              }
               onRetryFirestoreSync={async () => {
                 setFirestoreSyncError(null);
                 await firebaseUser.reload().catch(() => {});
@@ -1090,8 +1215,9 @@ export default function App() {
               onResetCatalog={handleResetCatalog}
               onUpdateOrderStatus={handleUpdateOrderStatus}
               onCreateManualOrder={(order) => {
-                void handlePlaceOrder(order);
-                showToast(`Venta #${order.id} registrada`);
+                handlePlaceOrder(order)
+                  .then(() => showToast(`Venta #${order.id} registrada`))
+                  .catch(() => showToast(`No se pudo guardar la venta #${order.id} en Firebase`));
               }}
               onUpdateReservationStatus={handleUpdateReservationStatus}
               onDeleteReservation={handleDeleteReservation}
@@ -1126,6 +1252,15 @@ export default function App() {
 
             {/* 2. Categorías Clave / Elige Tu Categoría */}
             <CategorySplitSection onSelectGender={handleShopGender} />
+
+            {/* 2b. Tus marcas favoritas */}
+            <BrandShowcase products={products} onSelectBrand={handleShopBrand} />
+
+            {/* 2c. Pagos a cuotas con Addi */}
+            <AddiPaymentSection
+              exampleSneaker={heroSneaker}
+              onShopNow={() => handleSelectNav('colecciones')}
+            />
 
             {/* 3. Productos Destacados (2 columnas en móvil, 4 en escritorio) */}
             <section
@@ -1310,6 +1445,11 @@ export default function App() {
         isOpen={bagOpen}
         items={cart}
         customerProfile={customerProfile}
+        googleUserUid={
+          firebaseUser?.providerData.some((p) => p.providerId === 'google.com')
+            ? firebaseUser.uid
+            : null
+        }
         freeShippingThresholdCop={storeSettings.freeShippingThresholdCop}
         promoCode={storeSettings.promoCode}
         promoDiscountPercent={storeSettings.promoDiscountPercent}

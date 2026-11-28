@@ -6,7 +6,9 @@ import {
   CloudUpload,
   Copy,
   ExternalLink,
+  FileSpreadsheet,
   HardDrive,
+  ImageDown,
   ImagePlus,
   Layers,
   LayoutDashboard,
@@ -34,6 +36,7 @@ import {
   listStoredProductImages,
   StoredMediaItem,
   uploadProductImageToStorage,
+  uploadProductThumbnail,
 } from '../lib/firebase';
 import {
   DeliveryMethod,
@@ -49,6 +52,10 @@ import {
   UsSize,
 } from '../types/store';
 import { formatCOP, formatCOPNumber, SIZE_CONVERSION } from '../utils/formatters';
+import { getProductImages, MAX_PRODUCT_IMAGES, setProductImageSlot, getProductThumb } from '../utils/productImages';
+import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
+import { ImageOptimizerDialog } from './ImageOptimizerDialog';
+import { ProductImportDialog } from './ProductImportDialog';
 import { ResilientImage } from './ResilientImage';
 
 export type AdminSection = 'resumen' | 'productos' | 'pedidos' | 'reservas' | 'configuracion';
@@ -65,6 +72,15 @@ interface AdminPanelViewProps {
   cloudProductIds?: Set<string>;
   missingPageProductsCount?: number;
   onAddMissingPageProductsToCloud?: () => void;
+  onImportProducts?: (
+    products: Sneaker[],
+    onProgress?: (saved: number, total: number) => void
+  ) => Promise<void>;
+  onReloadAllProducts?: () => Promise<void>;
+  onBulkSaveProducts?: (
+    products: Sneaker[],
+    onProgress?: (saved: number, total: number) => void
+  ) => Promise<void>;
   onRetryFirestoreSync?: () => void;
   onSendVerification: () => void;
   onSyncCatalogToCloud: () => void;
@@ -179,6 +195,9 @@ export function AdminPanelView({
   cloudProductIds,
   missingPageProductsCount = 0,
   onAddMissingPageProductsToCloud,
+  onImportProducts,
+  onBulkSaveProducts,
+  onReloadAllProducts,
   onRetryFirestoreSync,
   onSendVerification,
   onSyncCatalogToCloud,
@@ -209,6 +228,19 @@ export function AdminPanelView({
   // Modal de creación / edición de producto
   const [editingProduct, setEditingProduct] = useState<Sneaker | null>(null);
   const [isCreatingProduct, setIsCreatingProduct] = useState(false);
+  const [imageSlot, setImageSlot] = useState(0);
+  const [importOpen, setImportOpen] = useState(false);
+  const [optimizerOpen, setOptimizerOpen] = useState(false);
+  const [confirmReload, setConfirmReload] = useState(false);
+  const [reloading, setReloading] = useState(false);
+
+  // Paginación de la lista de inventario (catálogos de 500+ productos)
+  const PRODUCTS_PAGE_SIZE = 60;
+  const [productVisibleCount, setProductVisibleCount] = useState(PRODUCTS_PAGE_SIZE);
+
+  const applyImageToSlot = (url: string, slot = imageSlot) => {
+    setEditingProduct((prev) => (prev ? setProductImageSlot(prev, slot, url) : prev));
+  };
 
   useEffect(() => {
     if (!requestedNav) return;
@@ -368,6 +400,22 @@ export function AdminPanelView({
     });
   }, [products, productSearch, productCategory, productGender]);
 
+  useEffect(() => {
+    setProductVisibleCount(PRODUCTS_PAGE_SIZE);
+  }, [productSearch, productCategory, productGender]);
+
+  const visibleProducts = useMemo(
+    () => filteredProducts.slice(0, productVisibleCount),
+    [filteredProducts, productVisibleCount]
+  );
+
+  // Carga automática de más productos al hacer scroll en el inventario
+  const inventoryLoadMoreRef = useInfiniteScroll(
+    () => setProductVisibleCount((n) => n + PRODUCTS_PAGE_SIZE),
+    section === 'productos' && filteredProducts.length > visibleProducts.length,
+    visibleProducts.length
+  );
+
   const filteredOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase();
     return orders.filter((o) => {
@@ -387,6 +435,7 @@ export function AdminPanelView({
   const openCreateModal = () => {
     setEditingProduct(createEmptyProduct());
     setIsCreatingProduct(true);
+    setImageSlot(0);
     setStorageError(null);
     setStorageNotice(null);
     setShowStoragePicker(false);
@@ -395,10 +444,12 @@ export function AdminPanelView({
   const openEditModal = (product: Sneaker) => {
     setEditingProduct({
       ...product,
+      images: getProductImages(product),
       sizes: product.sizes.map((s) => ({ ...s })),
       specs: product.specs.map((sp) => ({ ...sp })),
     });
     setIsCreatingProduct(false);
+    setImageSlot(0);
     setStorageError(null);
     setStorageNotice(null);
     setShowStoragePicker(false);
@@ -536,6 +587,16 @@ export function AdminPanelView({
               <Plus className="w-3.5 h-3.5" />
               <span>Nuevo Sneaker</span>
             </button>
+            {onImportProducts && (
+              <button
+                type="button"
+                onClick={() => setImportOpen(true)}
+                className="h-10 px-4 rounded-lg border border-black bg-white text-black font-display text-xs font-bold uppercase tracking-[0.06em] hover:bg-[#00FF00] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>Importar CSV</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -1010,6 +1071,57 @@ export function AdminPanelView({
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
+                  {onReloadAllProducts &&
+                    (confirmReload ? (
+                      <div className="flex items-center gap-1.5 text-[11px]">
+                        <span className="text-[#707070] max-w-[150px] leading-tight">
+                          Usa {products.length} lecturas de Firestore
+                        </span>
+                        <button
+                          type="button"
+                          disabled={reloading}
+                          onClick={async () => {
+                            setReloading(true);
+                            try {
+                              await onReloadAllProducts();
+                            } finally {
+                              setReloading(false);
+                              setConfirmReload(false);
+                            }
+                          }}
+                          className="h-9 px-3 rounded-lg bg-black text-[#00FF00] font-display text-[11px] font-bold uppercase cursor-pointer disabled:opacity-50"
+                        >
+                          {reloading ? 'Leyendo…' : 'Releer'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmReload(false)}
+                          className="h-9 px-2 rounded-lg border border-[#E5E5E5] text-xs cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmReload(true)}
+                        title="Lee toda la colección de productos desde Firestore y regenera el catálogo empaquetado"
+                        className="h-10 px-3 rounded-lg border border-[#E5E5E5] bg-white text-[#5E5E5E] hover:border-black hover:text-black text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Releer todo</span>
+                      </button>
+                    ))}
+                  {onBulkSaveProducts && (
+                    <button
+                      type="button"
+                      onClick={() => setOptimizerOpen(true)}
+                      className="h-10 px-3 rounded-lg border border-black bg-white text-black hover:bg-[#00FF00] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ImageDown className="w-3.5 h-3.5" />
+                      <span>Optimizar Imágenes</span>
+                    </button>
+                  )}
                   {confirmResetCatalog ? (
                     <div className="flex items-center gap-1.5">
                       <button
@@ -1075,13 +1187,14 @@ export function AdminPanelView({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#E5E5E5]">
-                        {filteredProducts.map((product) => (
+                        {visibleProducts.map((product) => (
                           <tr key={product.id} className="hover:bg-[#F5F5F5]/60">
                             <td className="py-3 pr-3">
                               <div className="flex items-center gap-3">
                                 <div className="w-14 h-11 rounded bg-[#F5F5F5] border border-[#E5E5E5] overflow-hidden shrink-0">
                                   <ResilientImage
-                                    src={product.image}
+                                    src={getProductThumb(product)}
+                                    fallbackSrc={product.image}
                                     alt={product.name}
                                     className="w-full h-full object-cover"
                                   />
@@ -1196,7 +1309,7 @@ export function AdminPanelView({
 
                   {/* Tarjetas Móvil */}
                   <div className="md:hidden space-y-3">
-                    {filteredProducts.map((product) => (
+                    {visibleProducts.map((product) => (
                       <div
                         key={product.id}
                         className="border border-[#E5E5E5] rounded-xl p-3.5 space-y-3"
@@ -1204,7 +1317,8 @@ export function AdminPanelView({
                         <div className="flex items-start gap-3">
                           <div className="w-16 h-12 rounded bg-[#F5F5F5] border border-[#E5E5E5] overflow-hidden shrink-0">
                             <ResilientImage
-                              src={product.image}
+                              src={getProductThumb(product)}
+                                    fallbackSrc={product.image}
                               alt={product.name}
                               className="w-full h-full object-cover"
                             />
@@ -1283,6 +1397,22 @@ export function AdminPanelView({
                       </div>
                     ))}
                   </div>
+
+                  <div ref={inventoryLoadMoreRef} aria-hidden="true" className="h-px" />
+                  {filteredProducts.length > visibleProducts.length && (
+                    <div className="pt-4 flex flex-col items-center gap-2 text-xs">
+                      <span className="text-[#707070] font-mono">
+                        Mostrando {visibleProducts.length} de {filteredProducts.length} productos
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setProductVisibleCount((n) => n + PRODUCTS_PAGE_SIZE)}
+                        className="h-9 px-4 rounded-lg border border-black bg-white font-display text-[11px] font-bold uppercase cursor-pointer hover:bg-[#00FF00]"
+                      >
+                        Ver {Math.min(PRODUCTS_PAGE_SIZE, filteredProducts.length - visibleProducts.length)} más
+                      </button>
+                    </div>
+                  )}
                 </>
               )}
             </div>
@@ -1623,15 +1753,21 @@ export function AdminPanelView({
                   <div className="flex flex-wrap items-center gap-2">
                     <label className="h-9 px-3.5 rounded-lg border border-black bg-[#00FF00] text-black font-display text-[11px] font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer hover:bg-black hover:text-[#00FF00] transition-colors">
                       <ImagePlus className="w-3.5 h-3.5" />
-                      <span>Subir Imagen</span>
+                      <span>Subir Imágenes</span>
                       <input
                         type="file"
+                        multiple
                         accept="image/jpeg,image/png,image/webp,image/avif"
                         className="sr-only"
                         onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          void handleUploadImageFile(file, 'galeria');
+                          const files = Array.from(e.target.files ?? []);
                           e.target.value = '';
+                          void (async () => {
+                            for (const file of files) {
+                              // El nombre original queda en el archivo para reconocerlo luego
+                              await handleUploadImageFile(file, file.name.replace(/\.[^.]+$/, ''));
+                            }
+                          })();
                         }}
                       />
                     </label>
@@ -1723,6 +1859,22 @@ export function AdminPanelView({
                             type="button"
                             onClick={async () => {
                               try {
+                                await navigator.clipboard.writeText(item.url);
+                                setStorageNotice(`Enlace de ${item.name} copiado (pégalo en foto1/foto2/foto3 del CSV)`);
+                              } catch {
+                                setStorageError('No se pudo copiar el enlace');
+                              }
+                            }}
+                            aria-label={`Copiar enlace de ${item.name}`}
+                            title="Copiar enlace para el CSV"
+                            className="text-[#707070] hover:text-black cursor-pointer shrink-0 ml-auto"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
                                 await deleteStoredProductImage(item.fullPath);
                                 setStorageGallery((prev) =>
                                   prev.filter((g) => g.fullPath !== item.fullPath)
@@ -1751,6 +1903,23 @@ export function AdminPanelView({
       </div>
 
       {/* ==================== MODAL CREAR / EDITAR SNEAKER ==================== */}
+      {optimizerOpen && onBulkSaveProducts && (
+        <ImageOptimizerDialog
+          products={products}
+          orders={orders}
+          onSaveProducts={onBulkSaveProducts}
+          onClose={() => setOptimizerOpen(false)}
+        />
+      )}
+
+      {importOpen && onImportProducts && (
+        <ProductImportDialog
+          products={products}
+          onImport={onImportProducts}
+          onClose={() => setImportOpen(false)}
+        />
+      )}
+
       {editingProduct && (
         <div
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
@@ -2024,7 +2193,7 @@ export function AdminPanelView({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <label className="block font-bold uppercase tracking-[0.06em] text-black">
-                      Fotografía del Producto (Firebase Storage)
+                      Fotos del Producto (hasta {MAX_PRODUCT_IMAGES})
                     </label>
                     <span className="text-[10px] font-mono text-[#026e00]">
                       {firebaseStorageBucketUrl}/sneakers
@@ -2034,21 +2203,30 @@ export function AdminPanelView({
                   <div className="flex flex-wrap items-center gap-2">
                     <label className="h-9 px-3 rounded-lg border border-black bg-[#00FF00] text-black font-display text-[11px] font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer hover:bg-black hover:text-[#00FF00] transition-colors">
                       <ImagePlus className="w-3.5 h-3.5" />
-                      <span>Subir Foto</span>
+                      <span>Subir Foto {imageSlot + 1}</span>
                       <input
                         type="file"
                         accept="image/jpeg,image/png,image/webp,image/avif"
                         className="sr-only"
                         onChange={(e) => {
                           const file = e.target.files?.[0];
-                          void handleUploadImageFile(
-                            file,
-                            editingProduct.sku || editingProduct.name || 'sneaker',
-                            (url) =>
-                              setEditingProduct((prev) =>
-                                prev ? { ...prev, image: url } : prev
-                              )
-                          );
+                          const hint = editingProduct.sku || editingProduct.name || 'sneaker';
+                          const slot = imageSlot;
+                          void handleUploadImageFile(file, hint, (url) => {
+                            applyImageToSlot(url, slot);
+                            // La foto principal también genera su miniatura liviana para el catálogo
+                            if (slot === 0 && file) {
+                              void uploadProductThumbnail(file, hint)
+                                .then((thumbnail) =>
+                                  setEditingProduct((prev) =>
+                                    prev && prev.image === url ? { ...prev, thumbnail } : prev
+                                  )
+                                )
+                                .catch(() => {
+                                  // Sin miniatura se usa la foto principal
+                                });
+                            }
+                          });
                           e.target.value = '';
                         }}
                       />
@@ -2124,30 +2302,65 @@ export function AdminPanelView({
                   </div>
                 )}
 
-                {/* Vista previa y URL directa */}
-                <div className="flex items-center gap-3">
-                  <div className="w-16 h-16 rounded-lg border border-black bg-white overflow-hidden shrink-0">
-                    <ResilientImage
-                      src={editingProduct.image}
-                      alt={editingProduct.name || 'Vista previa'}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <label className="block text-[10px] font-bold uppercase text-[#707070] mb-1">
-                      URL de Imagen Activa
-                    </label>
-                    <input
-                      type="text"
-                      value={editingProduct.image}
-                      onChange={(e) =>
-                        setEditingProduct({ ...editingProduct, image: e.target.value })
-                      }
-                      placeholder="https://firebasestorage.googleapis.com/..."
-                      className="w-full h-9 px-2.5 rounded border border-black bg-white font-mono text-[11px]"
-                    />
-                  </div>
+                {/* Las 3 fotos: elige una casilla y luego sube, pega un enlace o elige de la galería */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {Array.from({ length: MAX_PRODUCT_IMAGES }, (_, slot) => {
+                    const slotUrl = getProductImages(editingProduct)[slot] ?? '';
+                    const active = imageSlot === slot;
+                    return (
+                      <div
+                        key={slot}
+                        onClick={() => setImageSlot(slot)}
+                        className={`rounded-lg border-2 bg-white p-2 space-y-1.5 cursor-pointer ${
+                          active ? 'border-black ring-2 ring-[#00FF00]' : 'border-[#E5E5E5]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-bold uppercase">
+                            Foto {slot + 1}
+                            {slot === 0 ? ' · Principal' : ''}
+                          </span>
+                          {slotUrl && slot > 0 && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                applyImageToSlot('', slot);
+                              }}
+                              aria-label={`Quitar foto ${slot + 1}`}
+                              className="h-5 w-5 rounded border border-[#E5E5E5] flex items-center justify-center hover:border-[#ba1a1a] hover:text-[#ba1a1a]"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="aspect-square rounded border border-[#E5E5E5] bg-[#F5F5F5] overflow-hidden flex items-center justify-center">
+                          {slotUrl ? (
+                            <ResilientImage
+                              src={slotUrl}
+                              alt={`${editingProduct.name || 'Producto'} — foto ${slot + 1}`}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <ImagePlus className="w-6 h-6 text-[#B0B0B0]" />
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          value={slotUrl}
+                          onFocus={() => setImageSlot(slot)}
+                          onChange={(e) => applyImageToSlot(e.target.value, slot)}
+                          placeholder="URL de la foto"
+                          aria-label={`URL de la foto ${slot + 1}`}
+                          className="w-full h-8 px-2 rounded border border-black bg-white font-mono text-[10px]"
+                        />
+                      </div>
+                    );
+                  })}
                 </div>
+                <p className="text-[10px] text-[#707070]">
+                  Casilla activa: <b>Foto {imageSlot + 1}</b>. Lo que subas o elijas abajo se pone en esa casilla.
+                </p>
 
                 {showStoragePicker && (
                   <div className="bg-white border border-[#E5E5E5] rounded-lg p-3 space-y-2">
@@ -2172,14 +2385,12 @@ export function AdminPanelView({
                     ) : (
                       <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
                         {storageGallery.map((item) => {
-                          const selected = editingProduct.image === item.url;
+                          const selected = getProductImages(editingProduct).includes(item.url);
                           return (
                             <button
                               key={item.fullPath}
                               type="button"
-                              onClick={() =>
-                                setEditingProduct({ ...editingProduct, image: item.url })
-                              }
+                              onClick={() => applyImageToSlot(item.url)}
                               title={item.name}
                               className={`aspect-square rounded-lg overflow-hidden border-2 cursor-pointer ${
                                 selected ? 'border-[#00FF00] ring-1 ring-black' : 'border-[#E5E5E5]'
@@ -2204,14 +2415,12 @@ export function AdminPanelView({
                   </span>
                   <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
                     {LOCAL_PRODUCT_IMAGES.map((img) => {
-                      const selected = editingProduct.image === img.src;
+                      const selected = getProductImages(editingProduct).includes(img.src);
                       return (
                         <button
                           key={img.src}
                           type="button"
-                          onClick={() =>
-                            setEditingProduct({ ...editingProduct, image: img.src })
-                          }
+                          onClick={() => applyImageToSlot(img.src)}
                           title={img.label}
                           className={`aspect-square rounded-lg overflow-hidden border-2 cursor-pointer ${
                             selected ? 'border-[#00FF00] ring-1 ring-black' : 'border-[#E5E5E5]'

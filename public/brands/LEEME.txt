@@ -1,0 +1,11 @@
+Logos de "Tus marcas favoritas"
+
+Guarda aquí el logo de cada marca con estos nombres (SVG o PNG).
+Si un archivo no existe, la página muestra el nombre de la marca en texto.
+
+nike          adidas        new-balance   jordan        on
+bape          puma          asics         vans          salomon
+dolce-gabbana louis-vuitton off-white     hugo-boss     versace
+
+Ejemplo: nike.png, new-balance.svg, louis-vuitton.png
+Recomendado: fondo transparente, unos 200 px de ancho.

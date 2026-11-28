@@ -1,26 +1,25 @@
-import { ArrowLeft, Check, Minus, Plus, ShoppingBag, Trash2, UserCheck, UserPlus, X } from 'lucide-react';
+import { ArrowLeft, Check, Lock, Minus, Plus, ShoppingBag, Trash2, UserCheck, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import {
-  formatFirebaseAuthError,
-  registerCustomerWithEmail,
-  signInWithGooglePopup,
-} from '../lib/firebase';
+import { formatFirebaseAuthError, signInWithGooglePopup } from '../lib/firebase';
 import { CartItem, CustomerProfile, DeliveryMethod, Order, PaymentMethod, UsSize } from '../types/store';
 import { formatCOP, FREE_SHIPPING_THRESHOLD_COP } from '../utils/formatters';
 import { GoogleSignInButton } from './GoogleSignInButton';
+import { getProductThumb } from '../utils/productImages';
 import { ResilientImage } from './ResilientImage';
 
 interface CartDrawerProps {
   isOpen: boolean;
   items: CartItem[];
   customerProfile?: CustomerProfile | null;
+  /** uid del cliente si inició sesión con Google; null si no. Comprar exige Google. */
+  googleUserUid?: string | null;
   freeShippingThresholdCop?: number;
   promoCode?: string;
   promoDiscountPercent?: number;
   onClose: () => void;
   onUpdateQty: (sneakerId: string, size: UsSize, delta: number) => void;
   onRemoveItem: (sneakerId: string, size: UsSize) => void;
-  onPlaceOrder: (order: Order) => void;
+  onPlaceOrder: (order: Order) => Promise<void>;
   onClearCart: () => void;
   onOpenAccount?: () => void;
   onCustomerRegistered?: (profile: CustomerProfile) => void;
@@ -42,6 +41,7 @@ export function CartDrawer({
   isOpen,
   items,
   customerProfile = null,
+  googleUserUid = null,
   freeShippingThresholdCop = FREE_SHIPPING_THRESHOLD_COP,
   promoCode = 'CALI10',
   promoDiscountPercent = 10,
@@ -68,9 +68,6 @@ export function CartDrawer({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('nequi-pse');
   const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
 
-  // Creación opcional de cuenta de cliente durante el pago
-  const [createAccount, setCreateAccount] = useState(false);
-  const [accountPassword, setAccountPassword] = useState('');
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -94,7 +91,6 @@ export function CartDrawer({
       setPhone((prev) => prev || customerProfile.phone);
       setCity(customerProfile.city || 'Cali');
       setAddress((prev) => prev || customerProfile.address);
-      setCreateAccount(false);
     }
   }, [customerProfile, isOpen]);
 
@@ -146,45 +142,15 @@ export function CartDrawer({
     if (deliveryMethod !== 'granada-pickup' && !address.trim()) return;
 
     setCheckoutError(null);
-    let createdUid: string | undefined = customerProfile?.uid;
-
-    if (!customerProfile && createAccount) {
-      if (accountPassword.length < 6) {
-        setCheckoutError('La contraseña de tu nueva cuenta debe tener al menos 6 caracteres.');
-        return;
-      }
-      setSubmitting(true);
-      try {
-        const res = await registerCustomerWithEmail({
-          fullName: customerName.trim(),
-          email: email.trim(),
-          password: accountPassword,
-          phone: phone.trim(),
-          city,
-          address: deliveryMethod === 'granada-pickup' ? '' : address.trim(),
-        });
-        createdUid = res.user.uid;
-        onCustomerRegistered?.(res.profile);
-        setAccountPassword('');
-        setCreateAccount(false);
-      } catch (err) {
-        const raw = err instanceof Error ? err.message : String(err);
-        if (raw.includes('auth/email-already-in-use')) {
-          setCheckoutError('Este correo ya tiene una cuenta. Inicia sesión o desmarca crear cuenta.');
-        } else if (raw.includes('auth/operation-not-allowed')) {
-          setCheckoutError('Habilita Correo/Contraseña en Firebase Console para crear cuentas.');
-        } else {
-          setCheckoutError(`No se pudo crear la cuenta: ${raw}`);
-        }
-        setSubmitting(false);
-        return;
-      }
-      setSubmitting(false);
+    // La compra exige haber entrado con Google
+    if (!googleUserUid) {
+      setCheckoutError('Para comprar, regístrate o inicia sesión con Google.');
+      return;
     }
 
     const newOrder: Order = {
       id: `CS-${Math.floor(10000 + Math.random() * 90000)}`,
-      ...(createdUid ? { userId: createdUid } : {}),
+      userId: googleUserUid,
       createdAt: new Date().toLocaleDateString('es-CO', {
         month: 'short',
         day: 'numeric',
@@ -219,7 +185,17 @@ export function CartDrawer({
           : 'Confirmado — Preparando Despacho',
     };
 
-    onPlaceOrder(newOrder);
+    setSubmitting(true);
+    try {
+      await onPlaceOrder(newOrder);
+    } catch {
+      setCheckoutError(
+        'No pudimos registrar tu pedido. Revisa tu conexión e inténtalo de nuevo; tu bolsa sigue guardada.'
+      );
+      setSubmitting(false);
+      return;
+    }
+    setSubmitting(false);
     onClearCart();
     setPlacedOrder(newOrder);
     setStep('confirmed');
@@ -393,7 +369,8 @@ export function CartDrawer({
                   >
                     <div className="w-24 h-20 bg-[#F5F5F5] border border-[#E5E5E5] rounded overflow-hidden shrink-0">
                       <ResilientImage
-                        src={item.sneaker.image}
+                        src={getProductThumb(item.sneaker)}
+                        fallbackSrc={item.sneaker.image}
                         alt={item.sneaker.name}
                         className="w-full h-full object-cover"
                       />
@@ -487,45 +464,40 @@ export function CartDrawer({
           ) : (
             /* Formulario de Pago y Envío */
             <form id="checkout-form" onSubmit={handleCheckoutSubmit} className="space-y-4">
-              {customerProfile ? (
+              {googleUserUid ? (
                 <div className="bg-[#00FF00]/15 border border-black rounded-lg p-3 flex items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-2 min-w-0">
                     <UserCheck className="w-4 h-4 text-[#026e00] shrink-0" />
                     <span className="truncate font-semibold text-black">
-                      Comprando como {customerProfile.fullName}
+                      Comprando como {customerProfile?.fullName || email || 'cliente Google'}
                     </span>
                   </div>
                   <span className="font-mono text-[10px] uppercase font-bold text-[#026e00] shrink-0">
-                    Cuenta Activa
+                    Cuenta Google
                   </span>
                 </div>
               ) : (
-                <div className="bg-[#F5F5F5] border-[1.5px] border-black rounded-lg p-3 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-black">
-                      ¿Acceder con tu cuenta de cliente?
-                    </span>
-                    {onOpenAccount && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onClose();
-                          onOpenAccount();
-                        }}
-                        className="font-display text-[10px] font-bold uppercase tracking-wider text-[#026e00] hover:underline cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        Usar correo
-                      </button>
-                    )}
+                <div className="bg-[#F5F5F5] border-[1.5px] border-black rounded-lg p-4 space-y-3 text-center">
+                  <Lock className="w-6 h-6 mx-auto text-black" />
+                  <div className="space-y-1">
+                    <p className="font-display text-sm font-bold uppercase text-black">
+                      Regístrate con Google para comprar
+                    </p>
+                    <p className="text-xs text-[#5E5E5E]">
+                      Usamos tu cuenta de Google para confirmar tu pedido y que puedas
+                      seguir su estado desde Mis Pedidos.
+                    </p>
                   </div>
                   <GoogleSignInButton
-                    label="Acceder con Google"
+                    label="Registrarme con Google"
                     loading={googleLoading}
                     onClick={handleQuickGoogleCheckout}
                   />
                 </div>
               )}
 
+              {googleUserUid && (
+                <>
               <div>
                 <label className="block text-[11px] font-bold uppercase tracking-[0.08em] mb-1">
                   Nombre Completo
@@ -668,38 +640,7 @@ export function CartDrawer({
                 </div>
               </div>
 
-              {!customerProfile && (
-                <div className="border-[1.5px] border-black rounded-lg p-3 bg-[#F5F5F5] space-y-2.5">
-                  <label className="flex items-center gap-2.5 cursor-pointer text-xs font-bold text-black">
-                    <input
-                      type="checkbox"
-                      checked={createAccount}
-                      onChange={(e) => setCreateAccount(e.target.checked)}
-                      className="h-4 w-4 accent-black"
-                    />
-                    <span className="inline-flex items-center gap-1.5">
-                      <UserPlus className="w-3.5 h-3.5 text-[#026e00]" />
-                      Crear mi cuenta de cliente con estos datos
-                    </span>
-                  </label>
-
-                  {createAccount && (
-                    <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-[0.08em] text-[#5E5E5E] mb-1">
-                        Crea una contraseña (mín. 6 caracteres)
-                      </label>
-                      <input
-                        type="password"
-                        required={createAccount}
-                        minLength={6}
-                        value={accountPassword}
-                        onChange={(e) => setAccountPassword(e.target.value)}
-                        placeholder="••••••••"
-                        className="w-full h-9 px-3 rounded border border-black bg-white text-sm focus:outline-2 focus:outline-offset-2 focus:outline-[#00FF00]"
-                      />
-                    </div>
-                  )}
-                </div>
+                </>
               )}
 
               {checkoutError && (
@@ -749,10 +690,14 @@ export function CartDrawer({
               <button
                 type="submit"
                 form="checkout-form"
-                disabled={submitting}
+                disabled={submitting || !googleUserUid}
                 className="h-12 w-full rounded border-[1.5px] border-black bg-[#00FF00] text-black font-display text-xs font-bold uppercase tracking-[0.08em] hover:bg-black hover:text-[#00FF00] transition-colors cursor-pointer disabled:opacity-50"
               >
-                {submitting ? 'Registrando cuenta y pedido...' : `Confirmar Pedido — ${formatCOP(total)}`}
+                {!googleUserUid
+                  ? 'Regístrate con Google para comprar'
+                  : submitting
+                    ? 'Registrando pedido...'
+                    : `Confirmar Pedido — ${formatCOP(total)}`}
               </button>
             )}
           </div>

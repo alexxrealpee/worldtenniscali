@@ -1,6 +1,7 @@
 import { Heart, Trash2, X } from 'lucide-react';
 import { Sneaker } from '../types/store';
 import { formatCOP } from '../utils/formatters';
+import { getProductThumb } from '../utils/productImages';
 import { ResilientImage } from './ResilientImage';
 
 interface WishlistDrawerProps {
@@ -78,7 +79,8 @@ export function WishlistDrawer({
                     className="w-24 h-20 bg-[#F5F5F5] border border-[#E5E5E5] rounded overflow-hidden shrink-0 cursor-pointer"
                   >
                     <ResilientImage
-                      src={sneaker.image}
+                      src={getProductThumb(sneaker)}
+                      fallbackSrc={sneaker.image}
                       alt={sneaker.name}
                       className="w-full h-full object-cover"
                     />

@@ -60,6 +60,7 @@ export function HeroDrop({
             >
               <ResilientImage
                 src={featuredSneaker.image}
+              loading="eager"
                 alt={featuredSneaker.name}
                 className="w-full h-full object-cover object-center"
               />
@@ -211,6 +212,7 @@ export function HeroDrop({
           >
             <ResilientImage
               src={featuredSneaker.image}
+              loading="eager"
               alt={`${featuredSneaker.name} vitrina principal`}
               className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300 ease-out"
               fallbackLabel={featuredSneaker.name}

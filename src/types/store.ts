@@ -1,6 +1,6 @@
 export type SneakerCategory = 'Drop Limitado' | 'Running' | 'Baloncesto' | 'Trail' | 'Archivo';
 
-export type GenderFilter = 'Todos' | 'Hombre' | 'Mujer';
+export type GenderFilter = 'Todos' | 'Hombre' | 'Mujer' | 'Unisex';
 
 export type UsSize = 'US 7' | 'US 8' | 'US 8.5' | 'US 9' | 'US 9.5' | 'US 10' | 'US 11' | 'US 12';
 
@@ -30,6 +30,10 @@ export interface Sneaker {
   originalPriceCop?: number;
   priceCop: number;
   image: string;
+  /** Hasta 3 fotos; images[0] coincide con `image` (foto principal). */
+  images?: string[];
+  /** Miniatura liviana (480 px) para tarjetas del catálogo. */
+  thumbnail?: string;
   colorway: string;
   badge?: 'NUEVO DROP' | 'MÁS VENDIDO' | 'EXCLUSIVO' | 'SOLO 3 PARES' | 'ARCHIVO';
   releaseDate: string;

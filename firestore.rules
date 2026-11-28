@@ -26,15 +26,21 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isGoogleUser() {
+      return isSignedIn() && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
     function isAdmin() {
+      // Primero el correo (no consume lecturas), así los lotes grandes de productos
+      // no chocan con el límite de llamadas exists() por solicitud.
       return isSignedIn() && (
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
         (
           (isVerifiedUser() || request.auth.token.firebase.sign_in_provider == 'google.com') &&
           'email' in request.auth.token &&
           request.auth.token.email is string &&
           request.auth.token.email.lower() == 'alexxrealpee@gmail.com'
-        )
+        ) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
 
@@ -43,7 +49,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'sku', 'brand', 'edition', 'name', 'category', 'gender',
           'isNew', 'isBestSeller', 'isOffer', 'discountPercent', 'originalPriceCop',
-          'priceCop', 'image', 'colorway', 'badge', 'releaseDate', 'description',
+          'priceCop', 'image', 'images', 'thumbnail', 'colorway', 'badge', 'releaseDate', 'description',
           'sizes', 'specs'
         ]) &&
         isValidId(data.id) &&
@@ -60,6 +66,8 @@ service cloud.firestore {
         (!('originalPriceCop' in data) || (data.originalPriceCop is number && data.originalPriceCop >= 0)) &&
         data.priceCop is number && data.priceCop >= 0 &&
         data.image is string && data.image.size() >= 1 && data.image.size() <= 1024 &&
+        (!('images' in data) || (data.images is list && data.images.size() <= 3)) &&
+        (!('thumbnail' in data) || (data.thumbnail is string && data.thumbnail.size() <= 1024)) &&
         (!('colorway' in data) || (data.colorway is string && data.colorway.size() <= 160)) &&
         (!('badge' in data) || (data.badge is string && data.badge.size() <= 40)) &&
         (!('releaseDate' in data) || (data.releaseDate is string && data.releaseDate.size() <= 64)) &&
@@ -145,6 +153,18 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(productId);
     }
 
+    // Catálogo empaquetado (pocas lecturas para la tienda); solo el admin lo publica
+    match /catalog/{docId} {
+      allow get, list: if true;
+      allow create, update: if isAdmin() && isValidId(docId) && (
+        (docId == 'meta' && incoming().keys().hasOnly(['parts', 'hashes', 'count', 'updatedAt']) &&
+          incoming().parts is int && incoming().hashes is list) ||
+        (docId.matches('^part-[0-9]+$') && incoming().keys().hasOnly(['index', 'hash', 'products']) &&
+          incoming().products is list)
+      );
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
     // Configuración global de tienda
     match /settings/{settingId} {
       allow get, list: if true;
@@ -156,9 +176,10 @@ service cloud.firestore {
     match /orders/{orderId} {
       allow get: if isValidId(orderId) && (isAdmin() || (isSignedIn() && existing().get('userId', '') == request.auth.uid));
       allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      // Los clientes solo pueden comprar con sesión de Google; el admin puede registrar ventas manuales
       allow create: if isValidId(orderId) && isValidOrder(incoming()) && incoming().id == orderId && (
         isAdmin() ||
-        (!('userId' in incoming()) || (isSignedIn() && incoming().userId == request.auth.uid))
+        (isGoogleUser() && 'userId' in incoming() && incoming().userId == request.auth.uid)
       );
       allow update: if isAdmin() && isValidId(orderId) && isValidOrder(incoming()) &&
         incoming().id == existing().id &&

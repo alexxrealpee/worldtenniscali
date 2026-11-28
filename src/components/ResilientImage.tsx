@@ -5,6 +5,10 @@ interface ResilientImageProps {
   alt: string;
   className?: string;
   fallbackLabel?: string;
+  /** Imagen alterna si falla la principal (p. ej. foto completa si falla la miniatura). */
+  fallbackSrc?: string;
+  /** 'lazy' (por defecto) solo descarga la imagen cuando se acerca a la pantalla. */
+  loading?: 'lazy' | 'eager';
 }
 
 function isSafeImageSrc(url: string): boolean {
@@ -21,14 +25,20 @@ export function ResilientImage({
   alt,
   className = '',
   fallbackLabel = 'ARCHIVO CALI SOLE',
+  fallbackSrc,
+  loading = 'lazy',
 }: ResilientImageProps) {
   const [hasError, setHasError] = useState(false);
+  const [useFallback, setUseFallback] = useState(false);
 
   useEffect(() => {
     setHasError(false);
+    setUseFallback(false);
   }, [src]);
 
-  if (hasError || !isSafeImageSrc(src)) {
+  const currentSrc = useFallback && fallbackSrc ? fallbackSrc : src;
+
+  if (hasError || !isSafeImageSrc(currentSrc)) {
     return (
       <div
         className={`flex flex-col items-center justify-center bg-[#F5F5F5] text-black p-6 text-center ${className}`}
@@ -57,10 +67,18 @@ export function ResilientImage({
 
   return (
     <img
-      src={src}
+      src={currentSrc}
       alt={alt}
+      loading={loading}
+      decoding="async"
       referrerPolicy="no-referrer"
-      onError={() => setHasError(true)}
+      onError={() => {
+        if (!useFallback && fallbackSrc && fallbackSrc !== src) {
+          setUseFallback(true);
+        } else {
+          setHasError(true);
+        }
+      }}
       className={className}
     />
   );
