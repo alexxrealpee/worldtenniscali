@@ -15,6 +15,7 @@ import { BrandShowcase } from './components/BrandShowcase';
 import { AddiPaymentSection } from './components/AddiPaymentSection';
 import { FreeShippingBanner } from './components/FreeShippingBanner';
 import { BrandEntry, matchesBrand } from './data/brands';
+import { findColorVariants } from './utils/colorVariants';
 import { FlagshipEditorial } from './components/FlagshipEditorial';
 import { Footer } from './components/Footer';
 import { ActivePage, HeaderChrome, NavHighlight } from './components/HeaderChrome';
@@ -1103,6 +1104,7 @@ export default function App() {
             key={selectedSneaker.id}
             sneaker={selectedSneaker}
             relatedSneakers={relatedSneakers}
+            colorVariants={findColorVariants(selectedSneaker, products)}
             isWishlisted={wishlistIds.includes(selectedSneaker.id)}
             cartCount={cartCount}
             onToggleWishlist={handleToggleWishlist}

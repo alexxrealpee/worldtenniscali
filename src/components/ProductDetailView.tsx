@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { getProductImages, getProductThumb } from '../utils/productImages';
+import { colorLabelOf } from '../utils/colorVariants';
 import { Sneaker, UsSize } from '../types/store';
 import { formatCOP, formatCOPNumber, SIZE_CONVERSION } from '../utils/formatters';
 import { ResilientImage } from './ResilientImage';
@@ -28,6 +29,8 @@ import { ResilientImage } from './ResilientImage';
 interface ProductDetailViewProps {
   sneaker: Sneaker;
   relatedSneakers: Sneaker[];
+  /** El mismo modelo en otros colores (incluye el producto actual). */
+  colorVariants?: Sneaker[];
   isWishlisted: boolean;
   cartCount: number;
   onToggleWishlist: (sneakerId: string) => void;
@@ -38,15 +41,10 @@ interface ProductDetailViewProps {
   onOpenOrders: () => void;
 }
 
-const COLORWAYS = [
-  { id: 'matrix', label: 'MATRIX', fullName: 'NEON MATRIX', swatch: 'from-[#026e00] via-[#00FF00] to-black' },
-  { id: 'solar', label: 'SOLAR', fullName: 'CHALK SOLAR', swatch: 'from-[#e5e2e1] via-[#ffffff] to-[#d4d4d4]' },
-  { id: 'phantom', label: 'PHANTOM', fullName: 'OBSIDIAN PHANTOM', swatch: 'from-[#313030] via-[#1c1b1b] to-black' },
-];
-
 export function ProductDetailView({
   sneaker,
   relatedSneakers,
+  colorVariants,
   isWishlisted,
   cartCount,
   onToggleWishlist,
@@ -58,7 +56,9 @@ export function ProductDetailView({
 }: ProductDetailViewProps) {
   const firstAvailable = sneaker.sizes.find((s) => s.inStock)?.size ?? 'US 9';
   const [selectedSize, setSelectedSize] = useState<UsSize>(firstAvailable);
-  const [selectedColorway, setSelectedColorway] = useState(COLORWAYS[0]);
+  // Colores reales: este producto y el mismo modelo en otros colores
+  const variants = colorVariants && colorVariants.length > 0 ? colorVariants : [sneaker];
+  const currentColor = colorLabelOf(sneaker);
   const [activeThumbIdx, setActiveThumbIdx] = useState(0);
   const [addedFeedback, setAddedFeedback] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
@@ -299,9 +299,11 @@ export function ProductDetailView({
                 {sneaker.name}
               </h1>
 
-              <span className="inline-block bg-black text-[#00FF00] font-display text-[10px] font-bold uppercase tracking-[0.08em] px-2.5 py-0.5 rounded">
-                COLOR: {selectedColorway.fullName}
-              </span>
+              {currentColor && (
+                <span className="inline-block bg-black text-[#00FF00] font-display text-[10px] font-bold uppercase tracking-[0.08em] px-2.5 py-0.5 rounded">
+                  COLOR: {currentColor}
+                </span>
+              )}
             </div>
 
             {/* Tarjeta de Precio, Addi/Sistecredito y Despacho Hoy */}
@@ -342,35 +344,51 @@ export function ProductDetailView({
               </div>
             </div>
 
-            {/* Selector Colorway */}
-            <div>
-              <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-[0.06em] mb-2.5">
-                <span className="text-[#707070]">SELECCIONAR COLORWAY:</span>
-                <span className="text-black font-display">{selectedColorway.fullName}</span>
+            {/* Selector Colorway (colores reales del modelo) */}
+            {currentColor || variants.length > 1 ? (
+              <div>
+                <div className="flex items-center justify-between gap-3 text-[11px] font-bold uppercase tracking-[0.06em] mb-2.5">
+                  <span className="text-[#707070] shrink-0">
+                    {variants.length > 1 ? `Colorway (${variants.length} colores):` : 'Colorway:'}
+                  </span>
+                  <span className="text-black font-display truncate">{currentColor || 'Único'}</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {variants.map((v) => {
+                    const isActive = v.id === sneaker.id;
+                    const label = colorLabelOf(v) || v.name;
+                    const available = v.sizes.some((z) => z.inStock);
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => !isActive && onSelectSneaker(v)}
+                        aria-current={isActive ? 'true' : undefined}
+                        title={label}
+                        className={`h-12 px-1.5 rounded-lg border-2 flex items-center gap-2 text-[10px] font-display font-bold uppercase tracking-wider transition-colors ${
+                          isActive
+                            ? 'border-[#00FF00] bg-white text-black cursor-default'
+                            : 'border-[#E5E5E5] bg-[#F5F5F5] text-[#5E5E5E] hover:border-black cursor-pointer'
+                        }`}
+                      >
+                        <span className="h-9 w-9 rounded-md bg-[#F4F2EF] border border-black/10 overflow-hidden shrink-0">
+                          <ResilientImage
+                            src={getProductThumb(v)}
+                            fallbackSrc={v.image}
+                            alt=""
+                            className="h-full w-full object-cover"
+                          />
+                        </span>
+                        <span className="min-w-0 text-left leading-tight">
+                          <span className="block truncate">{label}</span>
+                          {!available && <span className="block text-[8px] text-[#ba1a1a]">Agotado</span>}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="grid grid-cols-3 gap-2.5">
-                {COLORWAYS.map((cw) => {
-                  const isActive = selectedColorway.id === cw.id;
-                  return (
-                    <button
-                      key={cw.id}
-                      type="button"
-                      onClick={() => setSelectedColorway(cw)}
-                      className={`h-10 px-2.5 rounded-lg border-2 flex items-center gap-2 text-[10px] font-display font-bold uppercase tracking-wider cursor-pointer transition-colors ${
-                        isActive
-                          ? 'border-[#00FF00] bg-white text-black'
-                          : 'border-[#E5E5E5] bg-[#F5F5F5] text-[#5E5E5E] hover:border-black'
-                      }`}
-                    >
-                      <span
-                        className={`h-5 w-5 rounded bg-gradient-to-br ${cw.swatch} border border-black/20 shrink-0`}
-                      />
-                      <span className="truncate">{cw.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            ) : null}
 
             {/* Tallaje Nacional (COL) */}
             <div>
@@ -392,7 +410,9 @@ export function ProductDetailView({
               </div>
 
               <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
-                {sneaker.sizes.slice(0, 6).map(({ size, colSize, inStock }) => {
+                {[...sneaker.sizes]
+                  .sort((a, b) => Number(a.colSize) - Number(b.colSize))
+                  .map(({ size, colSize, inStock }) => {
                   const isSelected = selectedSize === size && inStock;
                   return (
                     <button
