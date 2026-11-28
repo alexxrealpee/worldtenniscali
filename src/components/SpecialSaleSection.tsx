@@ -17,6 +17,9 @@ export function SpecialSaleSection({
   onSelectSneaker,
   onQuickAdd,
 }: SpecialSaleSectionProps) {
+  const maxDiscount = Math.max(0, ...saleSneakers.map((s) => s.discountPercent ?? 0));
+  if (saleSneakers.length === 0) return null;
+
   return (
     <section className="bg-white md:bg-[#F6F3F2] border-b border-[#E5E5E5]">
       <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 py-8 md:py-16">
@@ -32,9 +35,11 @@ export function SpecialSaleSection({
             </h2>
           </div>
 
-          <span className="md:hidden bg-[#ffdad6] text-[#93000a] font-display text-[9px] font-bold uppercase tracking-[0.08em] px-2 py-0.5 rounded whitespace-nowrap shrink-0">
-            HASTA -30% OFF
-          </span>
+          {maxDiscount > 0 && (
+            <span className="md:hidden bg-[#ffdad6] text-[#93000a] font-display text-[9px] font-bold uppercase tracking-[0.08em] px-2 py-0.5 rounded whitespace-nowrap shrink-0">
+              HASTA -{maxDiscount}% OFF
+            </span>
+          )}
 
           <button
             type="button"
@@ -47,7 +52,7 @@ export function SpecialSaleSection({
         </div>
 
         {/* Carrusel Horizontal Móvil / Grilla 3 Columnas Escritorio */}
-        <div className="flex md:grid md:grid-cols-3 gap-3.5 md:gap-6 overflow-x-auto md:overflow-visible snap-x snap-mandatory pb-2 md:pb-0">
+        <div className="flex md:grid md:grid-cols-3 gap-3 md:gap-6 overflow-x-auto md:overflow-visible snap-x snap-mandatory -mx-4 px-4 sm:mx-0 sm:px-0 pb-2 md:pb-0 scroll-px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {saleSneakers.map((sneaker) => {
             const availableSizes = sneaker.sizes.filter((s) => s.inStock);
             const firstAvailable = availableSizes[0]?.size ?? 'US 9';
@@ -59,18 +64,18 @@ export function SpecialSaleSection({
             return (
               <article
                 key={sneaker.id}
-                className="group min-w-[235px] sm:min-w-[280px] md:min-w-0 snap-start border border-[#E5E5E5] hover:border-black rounded-xl p-3 md:p-4 bg-white flex flex-col justify-between gap-3 md:gap-4 transition-colors shrink-0 md:shrink"
+                className="group w-[62vw] max-w-[250px] sm:w-[280px] sm:max-w-none md:w-auto snap-start border border-[#E5E5E5] hover:border-black rounded-xl p-2.5 md:p-4 bg-white flex flex-col justify-between gap-2.5 md:gap-4 transition-colors shrink-0 md:shrink min-w-0"
               >
                 <div>
                   <div
                     onClick={() => onSelectSneaker(sneaker)}
-                    className="relative bg-[#F5F5F5] rounded-lg aspect-[16/10] overflow-hidden cursor-pointer mb-3 md:mb-4"
+                    className="relative bg-[#F5F5F5] rounded-lg aspect-square md:aspect-[16/10] overflow-hidden cursor-pointer mb-2.5 md:mb-4"
                   >
                     <ResilientImage
                       src={getProductThumb(sneaker)}
                       fallbackSrc={sneaker.image}
                       alt={sneaker.name}
-                      className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-200"
+                      className="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-200"
                     />
                     {sneaker.discountPercent && (
                       <span className="absolute top-2 left-2 md:top-2.5 md:left-2.5 bg-[#00FF00] text-black font-display text-[9px] md:text-[10px] font-bold uppercase tracking-[0.08em] px-2 py-0.5 rounded">
@@ -121,6 +126,15 @@ export function SpecialSaleSection({
             );
           })}
         </div>
+
+        <button
+          type="button"
+          onClick={onViewAllOffers}
+          className="md:hidden mt-4 h-11 w-full rounded border-[1.5px] border-black bg-white font-display text-[11px] font-bold uppercase tracking-[0.08em] text-black inline-flex items-center justify-center gap-2 hover:bg-[#00FF00] cursor-pointer"
+        >
+          Ver todas las ofertas
+          <ArrowRight className="w-3.5 h-3.5" />
+        </button>
       </div>
     </section>
   );
