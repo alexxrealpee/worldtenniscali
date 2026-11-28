@@ -314,19 +314,23 @@ export function ProductDetailView({
             {/* Tarjeta de Precio, Addi/Sistecredito y Despacho Hoy */}
             <div className="bg-[#F6F3F2] border border-[#E5E5E5] rounded-xl p-4 space-y-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <div className="flex items-baseline gap-2.5">
-                  <span className="font-display text-2xl sm:text-3xl font-bold tabular-nums tracking-[-0.02em] text-black">
-                    {formatCOP(sneaker.priceCop)}
-                  </span>
-                  {sneaker.originalPriceCop && (
-                    <span className="text-sm font-mono line-through text-[#707070] tabular-nums">
+                <div className="flex flex-wrap items-baseline gap-x-2.5">
+                  {sneaker.originalPriceCop && sneaker.originalPriceCop > sneaker.priceCop ? (
+                    <span className="text-sm sm:text-base font-mono line-through text-[#707070] tabular-nums">
                       {formatCOPNumber(sneaker.originalPriceCop)}
                     </span>
-                  )}
+                  ) : null}
+                  <span
+                    className={`font-display text-2xl sm:text-3xl font-bold tabular-nums tracking-[-0.02em] ${
+                      sneaker.isOffer ? 'text-[#ba1a1a]' : 'text-black'
+                    }`}
+                  >
+                    {formatCOP(sneaker.priceCop)}
+                  </span>
                 </div>
 
                 <span className="bg-[#00FF00] text-black font-display text-[10px] font-bold uppercase tracking-[0.08em] px-2 py-0.5 rounded">
-                  {sneaker.discountPercent ? `-${sneaker.discountPercent}% DROP` : 'STOCK LIMITADO'}
+                  {sneaker.discountPercent ? `-${sneaker.discountPercent}% OFF` : 'STOCK LIMITADO'}
                 </span>
               </div>
 

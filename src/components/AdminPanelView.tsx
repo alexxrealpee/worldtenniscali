@@ -629,7 +629,7 @@ export function AdminPanelView({
       <div className="bg-white border-b border-[#E5E5E5]">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-10 py-4 flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-[11px] font-medium text-[#707070] mb-0.5">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-medium text-[#707070] mb-0.5">
               <span>WORLDTENNISCALI</span>
               <span aria-hidden="true">/</span>
               <span>Panel de Administración</span>
@@ -641,11 +641,11 @@ export function AdminPanelView({
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:flex-wrap sm:items-center sm:w-auto sm:shrink-0">
             <button
               type="button"
               onClick={openCreateModal}
-              className="h-10 px-4 rounded-lg border border-black bg-[#00FF00] text-black font-display text-xs font-bold uppercase tracking-[0.06em] hover:bg-black hover:text-[#00FF00] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              className="h-10 px-4 rounded-lg border border-black bg-[#00FF00] text-black font-display text-xs font-bold uppercase tracking-[0.06em] hover:bg-black hover:text-[#00FF00] transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Nuevo Sneaker</span>
@@ -656,7 +656,7 @@ export function AdminPanelView({
                 if (products[0]) setPosProductId(products[0].id);
                 setPosModalOpen(true);
               }}
-              className="h-10 px-4 rounded-lg border border-black bg-[#1c1b1b] text-white font-display text-xs font-bold uppercase tracking-[0.06em] hover:bg-[#00FF00] hover:text-black transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              className="h-10 px-4 rounded-lg border border-black bg-[#1c1b1b] text-white font-display text-xs font-bold uppercase tracking-[0.06em] hover:bg-[#00FF00] hover:text-black transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <ShoppingBag className="w-3.5 h-3.5" />
               <span>Venta POS</span>
@@ -664,7 +664,7 @@ export function AdminPanelView({
             <button
               type="button"
               onClick={onBackToStore}
-              className="h-10 px-4 rounded-lg border border-[#E5E5E5] bg-white text-black font-display text-xs font-bold uppercase tracking-[0.06em] hover:border-black transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              className="h-10 px-4 rounded-lg border border-[#E5E5E5] bg-white text-black font-display text-xs font-bold uppercase tracking-[0.06em] hover:border-black transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Ver Tienda</span>
@@ -673,7 +673,7 @@ export function AdminPanelView({
               type="button"
               onClick={onSignOut}
               aria-label="Cerrar sesión de administrador"
-              className="h-10 px-3 rounded-lg border border-[#E5E5E5] bg-white text-[#5E5E5E] hover:border-black hover:text-black font-display text-xs font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              className="h-10 px-3 rounded-lg border border-[#E5E5E5] bg-white text-[#5E5E5E] hover:border-black hover:text-black font-display text-xs font-bold uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>Salir</span>
@@ -777,7 +777,7 @@ export function AdminPanelView({
         <aside className="w-full lg:w-64 shrink-0 bg-white border border-[#E5E5E5] rounded-xl p-2 lg:p-3">
           <nav
             aria-label="Navegación del panel de administración"
-            className="flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible"
+            className="grid grid-cols-2 sm:grid-cols-3 gap-1 lg:flex lg:flex-col"
           >
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -787,7 +787,7 @@ export function AdminPanelView({
                   key={item.id}
                   type="button"
                   onClick={() => setSection(item.id)}
-                  className={`h-10 px-3 rounded-lg flex items-center justify-between gap-2 text-xs font-display font-bold uppercase tracking-[0.04em] transition-colors cursor-pointer whitespace-nowrap shrink-0 lg:w-full ${
+                  className={`h-10 px-3 rounded-lg flex items-center justify-between gap-2 min-w-0 text-[11px] sm:text-xs font-display font-bold uppercase tracking-[0.04em] transition-colors cursor-pointer whitespace-nowrap last:col-span-2 sm:last:col-span-1 lg:w-full ${
                     isActive
                       ? 'bg-[#1c1b1b] text-[#00FF00]'
                       : 'text-[#5E5E5E] hover:bg-[#F5F5F5] hover:text-black'
@@ -1587,7 +1587,7 @@ export function AdminPanelView({
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3 shrink-0">
-                        <div className="text-left lg:text-right">
+                        <div className="w-full lg:w-auto text-left lg:text-right">
                           <span className="block text-[10px] font-bold uppercase text-[#707070]">
                             Total COP
                           </span>
@@ -1602,7 +1602,7 @@ export function AdminPanelView({
                           onChange={(e) =>
                             onUpdateOrderStatus(order.id, e.target.value as OrderStatus)
                           }
-                          className="h-10 px-3 rounded-lg border border-black bg-[#F5F5F5] text-xs font-semibold text-black cursor-pointer"
+                          className="h-10 px-3 rounded-lg border border-black bg-[#F5F5F5] text-xs font-semibold text-black cursor-pointer flex-1 min-w-0 lg:flex-none"
                         >
                           {!ORDER_STATUS_OPTIONS.includes(order.status as OrderStatus) && (
                             <option value={order.status}>{order.status}</option>
@@ -1623,7 +1623,7 @@ export function AdminPanelView({
                             }}
                             aria-label={`Eliminar pedido ${order.id}`}
                             title="Eliminar pedido"
-                            className="h-10 w-10 rounded-lg border border-[#E5E5E5] text-[#ba1a1a] inline-flex items-center justify-center hover:border-[#ba1a1a] hover:bg-[#ba1a1a]/10 cursor-pointer"
+                            className="h-10 w-10 shrink-0 rounded-lg border border-[#E5E5E5] text-[#ba1a1a] inline-flex items-center justify-center hover:border-[#ba1a1a] hover:bg-[#ba1a1a]/10 cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>

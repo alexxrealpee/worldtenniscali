@@ -1,3 +1,4 @@
+import { withStorePromo } from '../utils/storePromo';
 import { PaymentInstructions, PaymentProofUploader } from './PaymentProof';
 import { needsPaymentProof } from '../data/payments';
 import { ArrowLeft, Check, Lock, Minus, Plus, ShoppingBag, Trash2, UserCheck, X } from 'lucide-react';
@@ -432,8 +433,18 @@ export function CartDrawer({
                           </button>
                         </div>
 
-                        <span className="font-display text-sm font-bold tabular-nums text-black">
-                          {formatCOP(item.sneaker.priceCop * item.quantity)}
+                        <span className="text-right leading-tight">
+                          {(() => {
+                            const promo = withStorePromo(item.sneaker);
+                            return promo.originalPriceCop && promo.originalPriceCop > promo.priceCop ? (
+                              <span className="block text-[10px] font-mono tabular-nums text-[#707070] line-through">
+                                {formatCOP(promo.originalPriceCop * item.quantity)}
+                              </span>
+                            ) : null;
+                          })()}
+                          <span className="font-display text-sm font-bold tabular-nums text-black">
+                            {formatCOP(item.sneaker.priceCop * item.quantity)}
+                          </span>
                         </span>
                       </div>
                     </div>

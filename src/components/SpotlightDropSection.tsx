@@ -1,22 +1,21 @@
 import { ArrowRight, Layers, ShieldCheck, Zap } from 'lucide-react';
 import { Sneaker } from '../types/store';
-import { formatCOPNumber } from '../utils/formatters';
 import { ResilientImage } from './ResilientImage';
 
 /** Foto del drop de la semana (public/spotlight). */
 const SPOTLIGHT_IMAGE = '/spotlight/drop-semana.webp';
 
+const SPOTLIGHT_TEXT =
+  'Sneakers que no ves en cualquier parte: modelos seleccionados uno a uno, nuevas llegadas cada semana y envío gratis contraentrega a toda Colombia.';
+
 interface SpotlightDropSectionProps {
   sneaker: Sneaker;
-  onInspect: (sneaker: Sneaker) => void;
-  onBuyNow: (sneaker: Sneaker) => void;
+  /** Abre el catálogo completo. */
+  onExplore: () => void;
 }
 
-export function SpotlightDropSection({
-  sneaker,
-  onInspect,
-  onBuyNow,
-}: SpotlightDropSectionProps) {
+export function SpotlightDropSection({ sneaker, onExplore }: SpotlightDropSectionProps) {
+  const explore = () => onExplore();
   return (
     <section className="bg-white lg:bg-[#111311] lg:text-white py-6 lg:py-0 lg:border-y-[1.5px] lg:border-black">
       {/* VISTA MÓVIL (< lg): Tarjeta oscura redondeada */}
@@ -25,23 +24,23 @@ export function SpotlightDropSection({
           {/* Barra superior Drop / Stock */}
           <div className="grid grid-cols-2 border-b border-white/15 text-[9px] font-display font-bold uppercase tracking-[0.08em]">
             <div className="bg-[#00FF00] text-black px-3 py-2 flex items-center justify-center">
-              DROP SEMANAL · 06:00 PM
+              NUEVOS DISEÑOS
             </div>
             <div className="bg-[#1b1e1b] text-white px-3 py-2 flex items-center justify-center">
-              QUEDAN 14 PARES
+              ENVÍO GRATIS
             </div>
           </div>
 
           <div className="p-4 space-y-4">
             {/* Imagen del Producto */}
             <div
-              onClick={() => onInspect(sneaker)}
+              onClick={explore}
               className="relative rounded-xl overflow-hidden bg-[#1a1d1a] border border-white/15 aspect-[4/5] cursor-pointer"
             >
               <ResilientImage
                 src={SPOTLIGHT_IMAGE}
                 fallbackSrc={sneaker.image}
-                alt={sneaker.name}
+                alt="Diseños exclusivos WORLDTENNISCALI"
                 className="w-full h-full object-cover object-center"
               />
               <div
@@ -52,36 +51,36 @@ export function SpotlightDropSection({
 
             <div>
               <span className="block text-[9px] font-bold uppercase tracking-[0.12em] text-white/60 mb-1">
-                EDICIÓN DE COLECCIONISTA
+                SOLO EN WORLDTENNISCALI
               </span>
               <h2 className="font-display text-2xl font-bold uppercase leading-[1.05] tracking-[-0.03em] mb-2">
-                <span className="block text-white">NEXUS PROTO-01</span>
-                <span className="block text-[#00FF00]">CALI GREEN</span>
+                <span className="block text-white">ENCUENTRA LOS DISEÑOS</span>
+                <span className="block text-[#00FF00]">MÁS EXCLUSIVOS</span>
               </h2>
               <p className="text-xs text-white/75 leading-relaxed">
-                {sneaker.description}
+                {SPOTLIGHT_TEXT}
               </p>
             </div>
 
             <div className="pt-2 border-t border-white/15 flex items-center justify-between gap-3">
               <div>
                 <span className="block text-[9px] font-bold uppercase tracking-[0.08em] text-white/55">
-                  PRECIO EXCLUSIVO
+                  CATÁLOGO
                 </span>
                 <span className="font-display text-2xl font-bold tabular-nums text-white">
-                  {formatCOPNumber(sneaker.priceCop)}
+                  +1.000
                 </span>
                 <span className="text-[10px] font-bold uppercase text-white/65 ml-1">
-                  COP
+                  MODELOS
                 </span>
               </div>
 
               <button
                 type="button"
-                onClick={() => onBuyNow(sneaker)}
+                onClick={explore}
                 className="h-11 px-4 rounded bg-[#00FF00] text-black font-display text-[11px] font-bold uppercase tracking-[0.06em] hover:bg-white transition-colors inline-flex items-center gap-1.5 cursor-pointer shrink-0"
               >
-                <span>COMPRAR AHORA</span>
+                <span>VER DISEÑOS</span>
                 <Zap className="w-3.5 h-3.5 fill-black" />
               </button>
             </div>
@@ -94,51 +93,37 @@ export function SpotlightDropSection({
         <div className="col-span-5 flex flex-col items-start gap-6">
           <div>
             <span className="inline-block bg-[#00FF00] text-black font-display text-[10px] font-bold uppercase tracking-[0.1em] px-2.5 py-1 rounded mb-4">
-              DROP EXCLUSIVO DE LA SEMANA
+              NUEVOS DISEÑOS CADA SEMANA
             </span>
 
             <h2 className="font-display text-5xl font-bold uppercase leading-[1.02] tracking-[-0.03em] text-white mb-4">
-              <span className="block">NEXUS PROTO-01</span>
-              <span className="block text-[#00FF00]">&ldquo;CALI GREEN&rdquo;</span>
+              <span className="block">ENCUENTRA LOS DISEÑOS</span>
+              <span className="block text-[#00FF00]">MÁS EXCLUSIVOS</span>
             </h2>
 
             <p className="text-sm text-white/75 leading-relaxed">
-              {sneaker.description}
+              {SPOTLIGHT_TEXT}
             </p>
-          </div>
-
-          <div className="w-full bg-white/5 border border-white/15 rounded-lg p-4 space-y-2.5">
-            <div className="flex items-center justify-between text-[10px] font-display font-bold uppercase tracking-[0.08em]">
-              <span className="text-white/80">DISPONIBILIDAD EN ALMACÉN</span>
-              <span className="text-[#00FF00] font-mono">QUEDAN 14 PARES</span>
-            </div>
-            <div className="h-2 w-full bg-white/15 rounded-full overflow-hidden">
-              <div className="h-full w-[78%] bg-[#00FF00]" />
-            </div>
-            <div className="flex items-center justify-between text-[10px] text-white/55">
-              <span>Lanzamiento oficial: Viernes</span>
-              <span>Edición limitada y numerada</span>
-            </div>
           </div>
 
           <div className="w-full grid grid-cols-2 gap-3">
             <div className="bg-white/5 border border-white/15 rounded-lg p-3.5">
               <ShieldCheck className="w-4 h-4 text-[#00FF00] mb-2" />
               <div className="font-display text-xs font-bold text-white mb-0.5">
-                Cuero Vacuno Premium
+                Diseños seleccionados
               </div>
               <div className="text-[11px] text-white/60">
-                Acabado suave y resistente al agua
+                Modelos que no encuentras en cualquier tienda
               </div>
             </div>
 
             <div className="bg-white/5 border border-white/15 rounded-lg p-3.5">
               <Layers className="w-4 h-4 text-[#00FF00] mb-2" />
               <div className="font-display text-xs font-bold text-white mb-0.5">
-                Suela Dual EVA
+                Contraentrega a toda Colombia
               </div>
               <div className="text-[11px] text-white/60">
-                Máxima absorción de impactos
+                Pagas al recibir y el envío es gratis
               </div>
             </div>
           </div>
@@ -146,24 +131,24 @@ export function SpotlightDropSection({
           <div className="w-full pt-2 flex flex-wrap items-center justify-between gap-4">
             <div>
               <span className="block text-[10px] font-bold uppercase tracking-[0.08em] text-white/55 mb-0.5">
-                PRECIO DE LANZAMIENTO
+                CATÁLOGO
               </span>
               <div className="flex items-baseline gap-1.5">
                 <span className="font-display text-3xl font-bold tabular-nums text-white">
-                  {formatCOPNumber(sneaker.priceCop)}
+                  +1.000
                 </span>
                 <span className="text-xs font-bold uppercase text-white/65">
-                  COP
+                  MODELOS
                 </span>
               </div>
             </div>
 
             <button
               type="button"
-              onClick={() => onBuyNow(sneaker)}
+              onClick={explore}
               className="h-12 px-6 rounded border-[1.5px] border-[#00FF00] bg-[#00FF00] text-black font-display text-xs font-bold uppercase tracking-[0.08em] hover:bg-white hover:border-white transition-colors inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <span>COMPRAR AHORA</span>
+              <span>VER DISEÑOS</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
@@ -171,24 +156,24 @@ export function SpotlightDropSection({
 
         <div className="col-span-7">
           <div
-            onClick={() => onInspect(sneaker)}
+            onClick={explore}
             role="button"
             tabIndex={0}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                onInspect(sneaker);
+                explore();
               }
             }}
-            aria-label={`Inspeccionar ${sneaker.name}`}
+            aria-label="Ver los diseños más exclusivos"
             className="group relative rounded-2xl overflow-hidden border border-white/15 bg-[#191c19] aspect-[5/4] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00FF00]"
           >
             <ResilientImage
               src={SPOTLIGHT_IMAGE}
               fallbackSrc={sneaker.image}
-              alt={sneaker.name}
+              alt="Diseños exclusivos WORLDTENNISCALI"
               className="w-full h-full object-cover object-[center_45%] group-hover:scale-105 transition-transform duration-300 ease-out"
-              fallbackLabel={sneaker.name}
+              fallbackLabel="WORLDTENNISCALI"
             />
             <div
               aria-hidden="true"
@@ -202,14 +187,14 @@ export function SpotlightDropSection({
             <div className="absolute bottom-5 left-5 right-5 flex flex-wrap items-end justify-between gap-4">
               <div>
                 <span className="block font-display text-[10px] font-bold uppercase tracking-[0.1em] text-[#00FF00] mb-1">
-                  EDICIÓN COLECCIONISTA
+                  NUEVAS LLEGADAS
                 </span>
                 <span className="font-display text-2xl font-bold uppercase tracking-[-0.02em] text-white">
-                  {sneaker.edition}
+                  Diseños que marcan la diferencia
                 </span>
               </div>
               <span className="bg-black/80 border border-white/25 text-white font-display text-[10px] font-bold uppercase tracking-[0.08em] px-3 py-1.5 rounded">
-                VER DETALLES →
+                VER CATÁLOGO →
               </span>
             </div>
           </div>

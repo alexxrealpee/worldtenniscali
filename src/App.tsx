@@ -1,3 +1,4 @@
+import { withStorePromo } from './utils/storePromo';
 import { WhatsAppFloatingButton } from './components/WhatsAppButton';
 /**
  * @license
@@ -496,10 +497,13 @@ export default function App() {
     }
   }, [reservations]);
 
+  // Productos tal como se muestran en la tienda (con la promoción general aplicada)
+  const storeProducts = useMemo(() => products.map(withStorePromo), [products]);
+
   const filteredSneakers = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
 
-    return products.filter((s) => {
+    return storeProducts.filter((s) => {
       if (genderFilter === 'Hombre' && s.gender !== 'Hombre' && s.gender !== 'Unisex') {
         return false;
       }
@@ -527,7 +531,7 @@ export default function App() {
       }
       return true;
     });
-  }, [products, genderFilter, collectionMode, featuredTab, searchQuery]);
+  }, [storeProducts, genderFilter, collectionMode, featuredTab, searchQuery]);
 
   const displayedProducts =
     featuredTab === 'TODOS' && genderFilter === 'Todos' && collectionMode === 'all' && !searchQuery
@@ -537,7 +541,7 @@ export default function App() {
   const catalogSneakers = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
 
-    const filtered = products.filter((s) => {
+    const filtered = storeProducts.filter((s) => {
       if (genderFilter === 'Hombre' && s.gender !== 'Hombre' && s.gender !== 'Unisex') {
         return false;
       }
@@ -580,7 +584,7 @@ export default function App() {
     }
     return filtered;
   }, [
-    products,
+    storeProducts,
     genderFilter,
     categoryFilter,
     collectionMode,
@@ -602,17 +606,17 @@ export default function App() {
   }, [genderFilter, collectionMode, offersOnly]);
 
   const saleSneakers = useMemo(
-    () => products.filter((s) => s.isOffer).slice(0, 3),
-    [products]
+    () => storeProducts.filter((s) => s.isOffer).slice(0, 3),
+    [storeProducts]
   );
 
   const wishlistSneakers = useMemo(
     () =>
-      [HERO_SNEAKER, ...products].filter(
+      [HERO_SNEAKER, ...storeProducts].filter(
         (s, idx, arr) =>
           wishlistIds.includes(s.id) && arr.findIndex((item) => item.id === s.id) === idx
       ),
-    [products, wishlistIds]
+    [storeProducts, wishlistIds]
   );
 
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
@@ -718,7 +722,7 @@ export default function App() {
       isNew ? [product, ...prev] : prev.map((p) => (p.id === product.id ? product : p))
     );
     if (selectedSneaker.id === product.id) {
-      setSelectedSneaker(product);
+      setSelectedSneaker(withStorePromo(product));
     }
     try {
       await saveProductToFirestore(product);
@@ -1056,24 +1060,24 @@ export default function App() {
     if (activePage === 'catalog' || activePage === 'storefront') {
       setPreviousPage(activePage);
     }
-    setSelectedSneaker(sneaker);
+    setSelectedSneaker(withStorePromo(sneaker));
     setActivePage('detail');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const relatedSneakers = useMemo(
-    () => products.filter((s) => s.id !== selectedSneaker.id).slice(0, 3),
-    [products, selectedSneaker]
+    () => storeProducts.filter((s) => s.id !== selectedSneaker.id).slice(0, 3),
+    [storeProducts, selectedSneaker]
   );
 
   const heroSneaker = useMemo(
-    () => products.find((p) => p.id === HERO_SNEAKER.id) ?? HERO_SNEAKER,
-    [products]
+    () => storeProducts.find((p) => p.id === HERO_SNEAKER.id) ?? HERO_SNEAKER,
+    [storeProducts]
   );
 
   const spotlightSneaker = useMemo(
-    () => products.find((p) => p.id === SPOTLIGHT_SNEAKER.id) ?? SPOTLIGHT_SNEAKER,
-    [products]
+    () => storeProducts.find((p) => p.id === SPOTLIGHT_SNEAKER.id) ?? SPOTLIGHT_SNEAKER,
+    [storeProducts]
   );
 
   const missingPageProductsCount = useMemo(
@@ -1113,7 +1117,7 @@ export default function App() {
             key={selectedSneaker.id}
             sneaker={selectedSneaker}
             relatedSneakers={relatedSneakers}
-            colorVariants={findColorVariants(selectedSneaker, products)}
+            colorVariants={findColorVariants(selectedSneaker, storeProducts)}
             freeShippingThresholdCop={storeSettings.freeShippingThresholdCop}
             isWishlisted={wishlistIds.includes(selectedSneaker.id)}
             cartCount={cartCount}
@@ -1131,8 +1135,8 @@ export default function App() {
           <CatalogGalleryView
             title={catalogTitle}
             sneakers={catalogSneakers}
-            totalCatalogCount={products.length}
-            allSneakers={products}
+            totalCatalogCount={storeProducts.length}
+            allSneakers={storeProducts}
             genderFilter={genderFilter}
             categoryFilter={categoryFilter}
             selectedColSize={selectedColSize}
@@ -1260,7 +1264,7 @@ export default function App() {
             {/* 1. Hero: TU ESTILO. TUS REGLAS. */}
             <HeroDrop
               featuredSneaker={heroSneaker}
-              onInspectDrop={handleSelectSneaker}
+              onShopAll={() => handleSelectNav('colecciones')}
               onShopGender={handleShopGender}
             />
 
@@ -1274,7 +1278,7 @@ export default function App() {
             <CategorySplitSection onSelectGender={handleShopGender} />
 
             {/* 2b. Tus marcas favoritas */}
-            <BrandShowcase products={products} onSelectBrand={handleShopBrand} />
+            <BrandShowcase products={storeProducts} onSelectBrand={handleShopBrand} />
 
             {/* 2c. Pagos a cuotas con Addi */}
             <AddiPaymentSection
@@ -1405,8 +1409,7 @@ export default function App() {
             {/* 4. Drop Exclusivo Oscuro: NEXUS PROTO-01 "CALI GREEN" */}
             <SpotlightDropSection
               sneaker={spotlightSneaker}
-              onInspect={handleSelectSneaker}
-              onBuyNow={(s) => handleAddToBag(s, 'US 9', true)}
+              onExplore={() => handleSelectNav('colecciones')}
             />
 
             {/* 5. Special Sale · Últimos Pares */}

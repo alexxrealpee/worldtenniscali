@@ -654,13 +654,13 @@ export function CatalogGalleryView({
                     >
                       <div
                         onClick={() => onSelectSneaker(s)}
-                        className="relative bg-[#F4F2EF] rounded aspect-square overflow-hidden cursor-pointer"
+                        className="relative bg-[#F4F2EF] rounded aspect-[4/5] overflow-hidden cursor-pointer"
                       >
                         <ResilientImage
                           src={getProductThumb(s)}
                           fallbackSrc={s.image}
                           alt={s.name}
-                          className="absolute inset-x-[6%] top-1/2 -translate-y-1/2 w-[88%] h-auto max-h-[70%] object-contain group-hover:scale-105 transition-transform duration-200"
+                          className="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
                         />
                         {badge && (
                           <span

@@ -6,6 +6,8 @@ import { ResilientImage } from './ResilientImage';
 
 /** Foto del ejemplo de compra con Addi (public/payments). */
 const ADDI_EXAMPLE_IMAGE = '/payments/addi-ejemplo.webp';
+/** Precio del ejemplo de compra con Addi. */
+const ADDI_EXAMPLE_PRICE_COP = 250000;
 
 const ADDI_INSTALLMENTS = 3;
 const ADDI_MIN_PURCHASE_COP = 50000;
@@ -19,7 +21,7 @@ interface AddiPaymentSectionProps {
 
 /** Bloque informativo "Compra hoy, paga en cuotas con Addi" para la página de inicio. */
 export function AddiPaymentSection({ exampleSneaker, onShopNow }: AddiPaymentSectionProps) {
-  const installment = exampleSneaker ? Math.ceil(exampleSneaker.priceCop / ADDI_INSTALLMENTS) : null;
+  const installment = exampleSneaker ? Math.ceil(ADDI_EXAMPLE_PRICE_COP / ADDI_INSTALLMENTS) : null;
 
   return (
     <section id="addi" className="bg-[#F4F7F5] border-b border-[#E5E5E5]">
@@ -98,7 +100,7 @@ export function AddiPaymentSection({ exampleSneaker, onShopNow }: AddiPaymentSec
                 <h3 className="font-display text-base font-bold uppercase truncate">Tus sneakers con Addi</h3>
               </div>
               <span className="font-mono text-xs text-[#707070] shrink-0 pt-4">
-                {formatCOPNumber(exampleSneaker.priceCop)}
+                {formatCOPNumber(ADDI_EXAMPLE_PRICE_COP)}
               </span>
             </div>
             <div className="mt-4 rounded-xl bg-[#0F6B3F] text-white p-4 flex items-center justify-between gap-3">

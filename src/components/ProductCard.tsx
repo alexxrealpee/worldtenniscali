@@ -1,3 +1,4 @@
+import { withStorePromo } from '../utils/storePromo';
 import { Check, Heart, ShoppingBag } from 'lucide-react';
 import { useState } from 'react';
 import { Sneaker, UsSize } from '../types/store';
@@ -106,14 +107,29 @@ export function ProductCard({
             {sneaker.name}
           </button>
 
-          <div className="flex items-baseline gap-1.5 pt-0.5">
-            <span className="font-display text-sm sm:text-lg font-bold tabular-nums tracking-[-0.02em] text-black">
-              {formatCOPNumber(sneaker.priceCop)}
-            </span>
-            <span className="text-[9px] sm:text-[10px] font-bold uppercase text-[#707070]">
-              COP
-            </span>
-          </div>
+          {(() => {
+            const promo = withStorePromo(sneaker);
+            const onSale = !!(promo.isOffer && promo.originalPriceCop && promo.originalPriceCop > promo.priceCop);
+            return (
+              <div className="flex flex-wrap items-baseline gap-x-1.5 pt-0.5">
+                {onSale && (
+                  <span className="text-[10px] sm:text-xs font-mono tabular-nums text-[#707070] line-through">
+                    {formatCOPNumber(promo.originalPriceCop!)}
+                  </span>
+                )}
+                <span
+                  className={`font-display text-sm sm:text-lg font-bold tabular-nums tracking-[-0.02em] ${
+                    onSale ? 'text-[#ba1a1a]' : 'text-black'
+                  }`}
+                >
+                  {formatCOPNumber(promo.priceCop)}
+                </span>
+                <span className="text-[9px] sm:text-[10px] font-bold uppercase text-[#707070]">
+                  COP
+                </span>
+              </div>
+            );
+          })()}
         </div>
       </div>
 

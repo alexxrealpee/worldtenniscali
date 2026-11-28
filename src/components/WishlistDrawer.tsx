@@ -1,3 +1,4 @@
+import { withStorePromo } from '../utils/storePromo';
 import { Heart, Trash2, X } from 'lucide-react';
 import { Sneaker } from '../types/store';
 import { formatCOP } from '../utils/formatters';
@@ -100,6 +101,14 @@ export function WishlistDrawer({
                       {sneaker.name}
                     </button>
                     <div className="font-display text-sm font-bold tabular-nums text-[#026e00] mt-1">
+                      {(() => {
+                        const promo = withStorePromo(sneaker);
+                        return promo.originalPriceCop && promo.originalPriceCop > promo.priceCop ? (
+                          <span className="mr-1.5 text-xs font-mono font-normal text-[#707070] line-through">
+                            {formatCOP(promo.originalPriceCop)}
+                          </span>
+                        ) : null;
+                      })()}
                       {formatCOP(sneaker.priceCop)}
                     </div>
                   </div>
