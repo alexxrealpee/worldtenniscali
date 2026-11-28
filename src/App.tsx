@@ -13,6 +13,7 @@ import { CatalogGalleryView } from './components/CatalogGalleryView';
 import { CategorySplitSection } from './components/CategorySplitSection';
 import { BrandShowcase } from './components/BrandShowcase';
 import { AddiPaymentSection } from './components/AddiPaymentSection';
+import { FreeShippingBanner } from './components/FreeShippingBanner';
 import { BrandEntry, matchesBrand } from './data/brands';
 import { FlagshipEditorial } from './components/FlagshipEditorial';
 import { Footer } from './components/Footer';
@@ -1248,6 +1249,12 @@ export default function App() {
               featuredSneaker={heroSneaker}
               onInspectDrop={handleSelectSneaker}
               onShopGender={handleShopGender}
+            />
+
+            {/* 1b. Envío GRATIS */}
+            <FreeShippingBanner
+              thresholdCop={storeSettings.freeShippingThresholdCop}
+              onShopNow={() => handleSelectNav('colecciones')}
             />
 
             {/* 2. Categorías Clave / Elige Tu Categoría */}
