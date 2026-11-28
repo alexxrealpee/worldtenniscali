@@ -600,11 +600,12 @@ export function CatalogGalleryView({
                   <Truck className="w-3 h-3" /> Despacho express Cali
                 </span>
                 <h2 className="font-display text-lg sm:text-2xl font-bold uppercase tracking-[-0.02em]">
-                  Envío gratis en sneakers seleccionados
+                  {freeShippingThresholdCop > 0 ? 'Envío gratis en sneakers seleccionados' : 'Envío gratis a toda Colombia'}
                 </h2>
                 <p className="text-[11px] text-white/70 mt-1">
-                  Aplica en compras mayores a {formatCOPNumber(freeShippingThresholdCop)} COP a Bogotá, Medellín, Cali y
-                  Barranquilla.
+                  {freeShippingThresholdCop > 0
+                    ? `Aplica en compras mayores a ${formatCOPNumber(freeShippingThresholdCop)} COP a toda Colombia.`
+                    : 'En todos tus pedidos, a toda Colombia.'}
                 </p>
               </div>
               <button

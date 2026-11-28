@@ -127,7 +127,7 @@ export default function App() {
     return missingHero.length > 0 ? [...stored, ...missingHero] : stored;
   });
   const [storeSettings, setStoreSettings] = useState<StoreSettings>(() =>
-    loadStorage('wtc_settings_v1', DEFAULT_STORE_SETTINGS)
+    loadStorage('wtc_settings_v2', DEFAULT_STORE_SETTINGS)
   );
 
   const [featuredTab, setFeaturedTab] = useState<FeaturedTab>('TODOS');
@@ -456,7 +456,7 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem('wtc_settings_v1', JSON.stringify(storeSettings));
+      localStorage.setItem('wtc_settings_v2', JSON.stringify(storeSettings));
     } catch {
       // Ignore storage quota errors
     }
@@ -1105,6 +1105,7 @@ export default function App() {
             sneaker={selectedSneaker}
             relatedSneakers={relatedSneakers}
             colorVariants={findColorVariants(selectedSneaker, products)}
+            freeShippingThresholdCop={storeSettings.freeShippingThresholdCop}
             isWishlisted={wishlistIds.includes(selectedSneaker.id)}
             cartCount={cartCount}
             onToggleWishlist={handleToggleWishlist}

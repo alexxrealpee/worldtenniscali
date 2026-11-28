@@ -1710,7 +1710,7 @@ export function AdminPanelView({
                     onClick={() => {
                       onResetSettings();
                       setSettingsDraft({
-                        freeShippingThresholdCop: 600000,
+                        freeShippingThresholdCop: 0,
                         promoCode: 'CALI10',
                         promoDiscountPercent: 10,
                         topAnnouncement: 'ENVÍOS SEGUROS A TODA COLOMBIA',

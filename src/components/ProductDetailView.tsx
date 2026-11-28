@@ -31,6 +31,8 @@ interface ProductDetailViewProps {
   relatedSneakers: Sneaker[];
   /** El mismo modelo en otros colores (incluye el producto actual). */
   colorVariants?: Sneaker[];
+  /** Mínimo para envío gratis (0 = siempre gratis). */
+  freeShippingThresholdCop?: number;
   isWishlisted: boolean;
   cartCount: number;
   onToggleWishlist: (sneakerId: string) => void;
@@ -45,6 +47,7 @@ export function ProductDetailView({
   sneaker,
   relatedSneakers,
   colorVariants,
+  freeShippingThresholdCop = 0,
   isWishlisted,
   cartCount,
   onToggleWishlist,
@@ -579,7 +582,12 @@ export function ProductDetailView({
                 {openAccordion === 'shipping' && (
                   <div className="px-4 pb-4 pt-2 text-xs text-[#5E5E5E] leading-relaxed border-t border-[#F0EDEC] space-y-1.5">
                     <p>• Despacho el mismo día en Santiago de Cali (moto mensajería asegurada).</p>
-                    <p>• Envío gratis a toda Colombia por compras iguales o superiores a $600.000 COP.</p>
+                    <p>
+                      •{' '}
+                      {freeShippingThresholdCop > 0
+                        ? `Envío gratis a toda Colombia por compras iguales o superiores a ${formatCOP(freeShippingThresholdCop)}.`
+                        : 'Envío gratis a toda Colombia en todos los pedidos.'}
+                    </p>
                     <p>• Garantía directa de 60 días por defectos de fabricación y certificado 100% original.</p>
                   </div>
                 )}

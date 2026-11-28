@@ -25,4 +25,5 @@ export const SIZE_CONVERSION: Record<UsSize, { eu: string; cm: string }> = {
   'US 12': { eu: '44', cm: '30.0' },
 };
 
-export const FREE_SHIPPING_THRESHOLD_COP = 600000;
+/** Monto mínimo para envío gratis. 0 = envío gratis en todos los pedidos. */
+export const FREE_SHIPPING_THRESHOLD_COP = 0;
