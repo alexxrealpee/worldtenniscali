@@ -30,7 +30,7 @@ export function BrandShowcase({ products, onSelectBrand }: BrandShowcaseProps) {
         <h2 className="text-center font-display text-2xl sm:text-4xl font-medium tracking-[0.06em] text-[#1c1b1b] mb-8 sm:mb-10">
           Tus marcas favoritas
         </h2>
-        <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5 sm:gap-4">
+        <div className="grid grid-cols-4 gap-2 sm:gap-4">
           {FAVORITE_BRANDS.map((brand, i) => {
             const count = counts[i];
             return (
@@ -39,9 +39,9 @@ export function BrandShowcase({ products, onSelectBrand }: BrandShowcaseProps) {
                 type="button"
                 onClick={() => onSelectBrand(brand)}
                 aria-label={`Ver sneakers ${brand.name}${count ? ` (${count} modelos)` : ''}`}
-                className="group aspect-[5/4] sm:aspect-[6/5] rounded-2xl border border-[#E1E8E3] bg-[#F4F7F5] hover:bg-white hover:border-[#0F6B3F] hover:shadow-[0_6px_18px_rgba(15,107,63,0.12)] transition-all flex flex-col items-center justify-center gap-1.5 sm:gap-2.5 px-2 cursor-pointer"
+                className="group aspect-square sm:aspect-[6/5] rounded-xl sm:rounded-2xl border border-[#E1E8E3] bg-[#F4F7F5] hover:bg-white hover:border-[#0F6B3F] hover:shadow-[0_6px_18px_rgba(15,107,63,0.12)] transition-all flex flex-col items-center justify-center gap-1.5 sm:gap-2.5 px-2 cursor-pointer"
               >
-                <span className="h-8 sm:h-11 w-full flex items-center justify-center">
+                <span className="h-7 sm:h-11 w-full flex items-center justify-center">
                   {logoFor(brand) ? (
                     <img
                       src={logoFor(brand)!}
@@ -60,8 +60,8 @@ export function BrandShowcase({ products, onSelectBrand }: BrandShowcaseProps) {
                     </span>
                   )}
                 </span>
-                <span className="text-xs sm:text-base text-[#1c1b1b]">{brand.name}</span>
-                <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-[0.08em] text-[#8A9A90] h-3">
+                <span className="text-[10px] leading-tight sm:text-base text-[#1c1b1b] text-center">{brand.name}</span>
+                <span className="text-[8px] sm:text-[10px] font-bold uppercase tracking-[0.06em] text-[#8A9A90] h-3">
                   {count > 0 ? `${count} ${count === 1 ? 'modelo' : 'modelos'}` : 'Próximamente'}
                 </span>
               </button>

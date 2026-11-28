@@ -26,6 +26,7 @@ export const FAVORITE_BRANDS: BrandEntry[] = [
   { name: 'LV', slug: 'louis-vuitton', wordmark: 'LV', keywords: ['louis vuitton', 'lv trainer'] },
   { name: 'Off-White', slug: 'off-white', wordmark: 'OFF-WHITE', keywords: ['off-white', 'off white'] },
   { name: 'Hugo boss', slug: 'hugo-boss', wordmark: 'BOSS', keywords: ['hugo boss', 'boss'] },
+  { name: 'Golden Goose', slug: 'golden-goose', wordmark: 'GOLDEN GOOSE', keywords: ['golden goose', 'ggdb'] },
   { name: 'Versace', slug: 'versace', wordmark: 'VERSACE', keywords: ['versace'] },
 ];
 
