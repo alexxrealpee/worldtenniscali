@@ -1,0 +1,10 @@
+# Archivos de inicio de sesión de Firebase (Google) alojados en worldtenniscali.com
+<Files "handler">
+  ForceType text/html
+</Files>
+<Files "iframe">
+  ForceType text/html
+</Files>
+<FilesMatch "\.js$">
+  ForceType text/javascript
+</FilesMatch>

@@ -1,4 +1,8 @@
+import { PaymentInstructions, PaymentProofUploader } from './PaymentProof';
+import { needsPaymentProof } from '../data/payments';
 import { ArrowLeft, Check, Lock, Minus, Plus, ShoppingBag, Trash2, UserCheck, X } from 'lucide-react';
+import { ColombiaLocationFields } from './ColombiaLocationFields';
+import { normalizeLocation } from '../data/colombia';
 import { useEffect, useState } from 'react';
 import { formatFirebaseAuthError, signInWithGooglePopup } from '../lib/firebase';
 import { CartItem, CustomerProfile, DeliveryMethod, Order, PaymentMethod, UsSize } from '../types/store';
@@ -27,15 +31,6 @@ interface CartDrawerProps {
 
 type DrawerStep = 'bag' | 'checkout' | 'confirmed';
 
-const COLOMBIA_CITIES = [
-  'Cali',
-  'Bogotá',
-  'Medellín',
-  'Barranquilla',
-  'Cartagena',
-  'Pereira',
-  'Bucaramanga',
-];
 
 export function CartDrawer({
   isOpen,
@@ -62,10 +57,10 @@ export function CartDrawer({
   const [customerName, setCustomerName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [city, setCity] = useState('Cali');
+  const [city, setCity] = useState(() => normalizeLocation('Cali'));
   const [address, setAddress] = useState('');
   const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethod>('cali-same-day');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('nequi-pse');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('transferencia');
   const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
 
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
@@ -89,7 +84,7 @@ export function CartDrawer({
       setCustomerName((prev) => prev || customerProfile.fullName);
       setEmail((prev) => prev || customerProfile.email);
       setPhone((prev) => prev || customerProfile.phone);
-      setCity(customerProfile.city || 'Cali');
+      setCity(normalizeLocation(customerProfile.city || 'Cali'));
       setAddress((prev) => prev || customerProfile.address);
     }
   }, [customerProfile, isOpen]);
@@ -182,7 +177,7 @@ export function CartDrawer({
       status:
         paymentMethod === 'contraentrega'
           ? 'Confirmado — Pago Contraentrega'
-          : 'Confirmado — Preparando Despacho',
+          : 'Pendiente — Verificando Pago',
     };
 
     setSubmitting(true);
@@ -262,7 +257,7 @@ export function CartDrawer({
                 <Check className="w-5 h-5 text-black shrink-0 mt-0.5" />
                 <div>
                   <span className="font-display text-xs font-bold uppercase tracking-wider text-black block">
-                    Pedido #{placedOrder.id} Confirmado
+                    Pedido #{placedOrder.id} {needsPaymentProof(placedOrder.paymentMethod) ? 'Registrado' : 'Confirmado'}
                   </span>
                   <span className="text-xs text-black/80">
                     {placedOrder.status}
@@ -288,6 +283,21 @@ export function CartDrawer({
                   </span>
                 </div>
               </div>
+
+              {needsPaymentProof(placedOrder.paymentMethod) && (
+                <>
+                  <PaymentInstructions />
+                  <PaymentProofUploader
+                    orderId={placedOrder.id}
+                    existingUrl={placedOrder.paymentProofUrl}
+                    onUploaded={(url, at) =>
+                      setPlacedOrder((prev) =>
+                        prev ? { ...prev, paymentProofUrl: url, paymentProofAt: at } : prev
+                      )
+                    }
+                  />
+                </>
+              )}
 
               <div className="space-y-2.5">
                 <span className="block text-[11px] font-bold uppercase tracking-[0.08em] text-[#707070]">
@@ -582,23 +592,8 @@ export function CartDrawer({
 
               {deliveryMethod !== 'granada-pickup' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-[0.08em] mb-1">
-                      Ciudad (Colombia)
-                    </label>
-                    <select
-                      value={city}
-                      onChange={(e) => setCity(e.target.value)}
-                      className="w-full h-10 px-3 rounded border-[1.5px] border-black bg-white text-sm font-medium focus:outline-2 focus:outline-offset-2 focus:outline-[#00FF00]"
-                    >
-                      {COLOMBIA_CITIES.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
+                  <ColombiaLocationFields value={city} onChange={setCity} />
+                  <div className="sm:col-span-2">
                     <label className="block text-[11px] font-bold uppercase tracking-[0.08em] mb-1">
                       Dirección de Entrega
                     </label>
@@ -620,15 +615,15 @@ export function CartDrawer({
                 </label>
                 <div className="grid grid-cols-3 gap-2">
                   {[
-                    { id: 'nequi-pse' as const, label: 'Nequi / PSE' },
-                    { id: 'card' as const, label: 'Tarjeta' },
+                    { id: 'transferencia' as const, label: 'Transferencia / Nequi' },
+                    { id: 'efecty' as const, label: 'Efecty / Supergiros' },
                     { id: 'contraentrega' as const, label: 'Contraentrega' },
                   ].map((pm) => (
                     <button
                       key={pm.id}
                       type="button"
                       onClick={() => setPaymentMethod(pm.id)}
-                      className={`h-10 rounded border-[1.5px] border-black font-display text-[11px] font-bold uppercase cursor-pointer transition-colors ${
+                      className={`min-h-10 px-1.5 py-1.5 leading-tight rounded border-[1.5px] border-black font-display text-[10px] sm:text-[11px] font-bold uppercase cursor-pointer transition-colors ${
                         paymentMethod === pm.id
                           ? 'bg-black text-[#00FF00]'
                           : 'bg-white text-black hover:bg-[#F5F5F5]'
@@ -638,6 +633,14 @@ export function CartDrawer({
                     </button>
                   ))}
                 </div>
+                {needsPaymentProof(paymentMethod) && (
+                  <div className="mt-3 space-y-2">
+                    <PaymentInstructions compact />
+                    <p className="text-[11px] text-[#5E5E5E]">
+                      Al confirmar el pedido podrás subir la foto de tu comprobante de pago.
+                    </p>
+                  </div>
+                )}
               </div>
 
                 </>
@@ -680,14 +683,19 @@ export function CartDrawer({
 
             {step === 'bag' ? (
               <button
+                key="go-checkout"
                 type="button"
-                onClick={() => setStep('checkout')}
+                onClick={(e) => {
+                  e.preventDefault();
+                  setStep('checkout');
+                }}
                 className="h-12 w-full rounded border-[1.5px] border-black bg-black text-white font-display text-xs font-bold uppercase tracking-[0.08em] hover:bg-[#00FF00] hover:text-black transition-colors cursor-pointer"
               >
                 Continuar al Pago
               </button>
             ) : (
               <button
+                key="place-order"
                 type="submit"
                 form="checkout-form"
                 disabled={submitting || !googleUserUid}

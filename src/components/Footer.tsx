@@ -1,3 +1,4 @@
+import { WHATSAPP_DISPLAY, whatsAppLink } from './WhatsAppButton';
 import { Check, CreditCard, Headphones, Ruler } from 'lucide-react';
 import { useState } from 'react';
 
@@ -23,14 +24,15 @@ export function Footer({ onNavigateHome, onOpenOrders }: FooterProps) {
       <footer className="md:hidden bg-[#F5F5F5] text-black border-t border-[#E5E5E5]">
         <div className="px-4 py-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-display font-bold uppercase tracking-[0.06em] text-[#5E5E5E]">
-            <button
-              type="button"
-              onClick={() => onNavigateHome('flagship')}
+            <a
+              href={whatsAppLink()}
+              target="_blank"
+              rel="noopener noreferrer"
               className="inline-flex items-center gap-1 hover:text-black cursor-pointer"
             >
               <Headphones className="w-3.5 h-3.5 text-[#026e00]" />
-              <span>WHATSAPP CALI</span>
-            </button>
+              <span>WHATSAPP {WHATSAPP_DISPLAY}</span>
+            </a>
             <button
               type="button"
               onClick={() => onNavigateHome('catalog')}

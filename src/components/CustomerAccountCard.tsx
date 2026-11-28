@@ -1,3 +1,5 @@
+import { ColombiaLocationFields } from './ColombiaLocationFields';
+import { normalizeLocation } from '../data/colombia';
 import {
   KeyRound,
   LogOut,
@@ -32,15 +34,6 @@ interface CustomerAccountCardProps {
   onAccountToast: (message: string) => void;
 }
 
-const COLOMBIA_CITIES = [
-  'Cali',
-  'Bogotá',
-  'Medellín',
-  'Barranquilla',
-  'Cartagena',
-  'Pereira',
-  'Bucaramanga',
-];
 
 const COL_SIZES = ['37', '38', '39', '40', '41', '42', '43', '44'];
 
@@ -62,7 +55,7 @@ export function CustomerAccountCard({
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [city, setCity] = useState('Cali');
+  const [city, setCity] = useState(() => normalizeLocation('Cali'));
   const [address, setAddress] = useState('');
   const [preferredColSize, setPreferredColSize] = useState('41');
   const [password, setPassword] = useState('');
@@ -71,7 +64,7 @@ export function CustomerAccountCard({
   // Campos de edición de perfil
   const [editName, setEditName] = useState('');
   const [editPhone, setEditPhone] = useState('');
-  const [editCity, setEditCity] = useState('Cali');
+  const [editCity, setEditCity] = useState(() => normalizeLocation('Cali'));
   const [editAddress, setEditAddress] = useState('');
   const [editSize, setEditSize] = useState('41');
 
@@ -79,7 +72,7 @@ export function CustomerAccountCard({
     if (profile) {
       setEditName(profile.fullName);
       setEditPhone(profile.phone || '');
-      setEditCity(profile.city || 'Cali');
+      setEditCity(normalizeLocation(profile.city || 'Cali'));
       setEditAddress(profile.address || '');
       setEditSize(profile.preferredColSize || '41');
     }
@@ -296,22 +289,11 @@ export function CustomerAccountCard({
                   ))}
                 </select>
               </div>
-              <div>
-                <label className="block font-bold uppercase tracking-[0.06em] mb-1">
-                  Ciudad de Envío
-                </label>
-                <select
-                  value={editCity}
-                  onChange={(e) => setEditCity(e.target.value)}
-                  className="w-full h-10 px-3 rounded border-[1.5px] border-black bg-white text-sm font-medium"
-                >
-                  {COLOMBIA_CITIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <ColombiaLocationFields
+                value={editCity}
+                onChange={setEditCity}
+                labelClassName="block font-bold uppercase tracking-[0.06em] mb-1"
+              />
               <div className="sm:col-span-2">
                 <label className="block font-bold uppercase tracking-[0.06em] mb-1">
                   Dirección Principal de Entrega
@@ -387,19 +369,19 @@ export function CustomerAccountCard({
             </h2>
             <p className="text-xs sm:text-sm text-white/75 leading-relaxed">
               {mode === 'login'
-                ? 'Accede con tu cuenta para consultar tus pedidos, reservas en Tienda Granada y autocompletar tus envíos en toda Colombia.'
-                : 'Regístrate gratis para guardar tus datos de entrega en Colombia, hacer seguimiento de tus pedidos en tiempo real y acceder a sorteos en Tienda Granada.'}
+                ? 'Accede con tu cuenta para ver tus pedidos, subir tus comprobantes de pago y autocompletar tus envíos a toda Colombia.'
+                : 'Regístrate gratis para guardar tus datos de entrega y hacer seguimiento de tus pedidos en tiempo real.'}
             </p>
           </div>
 
           <ul className="space-y-2.5 text-xs text-white/90">
             <li className="flex items-center gap-2">
               <span className="h-2 w-2 rounded-full bg-[#00FF00] shrink-0" />
-              <span>Autocompletado rápido en envíos y pagos Nequi / PSE</span>
+              <span>Tus datos de envío se llenan solos al comprar</span>
             </li>
             <li className="flex items-center gap-2">
               <span className="h-2 w-2 rounded-full bg-[#00FF00] shrink-0" />
-              <span>Historial sincronizado de compras y pases VIP</span>
+              <span>Historial de compras y comprobantes de pago</span>
             </li>
             <li className="flex items-center gap-2">
               <span className="h-2 w-2 rounded-full bg-[#00FF00] shrink-0" />
@@ -494,23 +476,12 @@ export function CustomerAccountCard({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block font-bold uppercase tracking-[0.06em] text-black mb-1">
-                      Ciudad
-                    </label>
-                    <select
-                      value={city}
-                      onChange={(e) => setCity(e.target.value)}
-                      className="w-full h-10 px-3 rounded border-[1.5px] border-black bg-white text-sm font-medium focus:outline-2 focus:outline-offset-2 focus:outline-[#00FF00]"
-                    >
-                      {COLOMBIA_CITIES.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <ColombiaLocationFields
+                    value={city}
+                    onChange={setCity}
+                    labelClassName="block font-bold uppercase tracking-[0.06em] text-black mb-1"
+                  />
                   <div>
                     <label className="block font-bold uppercase tracking-[0.06em] text-black mb-1">
                       Talla COL

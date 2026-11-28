@@ -1,4 +1,5 @@
-import { Calendar, Check, MapPin, X } from 'lucide-react';
+import { whatsAppLink } from './WhatsAppButton';
+import { Calendar, Check, MapPin, Truck, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { FLAGSHIP_EDITORIAL_IMAGE } from '../data/sneakers';
 import { CustomerProfile, DropReservation, UsSize } from '../types/store';
@@ -68,12 +69,13 @@ export function FlagshipEditorial({
     <section id="flagship" className="border-t-[1.5px] border-black bg-white">
       <div className="max-w-[1440px] mx-auto grid grid-cols-1 lg:grid-cols-12 items-stretch">
         {/* Foto Tienda */}
-        <div className="lg:col-span-7 bg-[#F5F5F5] border-b-[1.5px] lg:border-b-0 lg:border-r-[1.5px] border-black min-h-[280px] sm:min-h-[380px] lg:min-h-[480px] overflow-hidden">
+        <div className="lg:col-span-7 bg-black border-b-[1.5px] lg:border-b-0 lg:border-r-[1.5px] border-black min-h-[280px] sm:min-h-[380px] lg:min-h-[480px] overflow-hidden flex items-center justify-center p-8 sm:p-12">
           <ResilientImage
-            src={FLAGSHIP_EDITORIAL_IMAGE}
-            alt="Interior Tienda Insignia CALI SOLE Barrio Granada"
-            className="w-full h-full lg:h-full object-cover object-center"
-            fallbackLabel="Concept Store Granada"
+            src="/brand-wtc.webp"
+            fallbackSrc={FLAGSHIP_EDITORIAL_IMAGE}
+            alt="Logo World Tennis Colombia"
+            className="w-full max-w-[420px] h-auto max-h-[380px] object-contain"
+            fallbackLabel="World Tennis Colombia"
           />
         </div>
 
@@ -81,47 +83,46 @@ export function FlagshipEditorial({
         <div className="lg:col-span-5 px-4 sm:px-8 lg:px-12 py-10 lg:py-14 flex flex-col justify-between gap-8">
           <div>
             <span className="inline-block bg-[#F5F5F5] border border-black text-black font-display text-[10px] font-bold uppercase tracking-[0.1em] px-2.5 py-1 rounded mb-5">
-              ESPACIO CONCEPTUAL CALI
+              TIENDA VIRTUAL · CALI
             </span>
 
             <h2 className="font-display text-3xl sm:text-4xl font-bold uppercase tracking-[-0.03em] leading-[1.08] text-black [text-wrap:balance] mb-4">
-              TIENDA BARRIO GRANADA
+              WORLD TENNIS COLOMBIA
             </h2>
 
             <p className="text-sm sm:text-base text-[#333333] leading-relaxed mb-6">
-              Ubicada en una galería de concreto arquitectónico al norte de Cali, nuestra tienda insignia reúne lanzamientos técnicos curados, citas privadas de prueba y despacho por mensajería el mismo día.
+              Somos una tienda virtual de la ciudad de Cali con 9 años en el mercado, cumpliendo con envíos contraentrega a toda Colombia.
             </p>
 
             <div className="border-t border-[#E5E5E5] pt-5 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div>
                 <span className="flex items-center gap-1.5 font-bold uppercase tracking-[0.08em] text-[#707070] mb-1">
                   <MapPin className="w-3.5 h-3.5 text-black" />
-                  Ubicación
+                  Tienda virtual
                 </span>
-                <p className="font-semibold text-black">
-                  Av. 9 Norte #15N-42, Granada
-                </p>
-                <p className="text-[#707070]">Cali, Valle del Cauca</p>
+                <p className="font-semibold text-black">Cali, Valle del Cauca</p>
+                <p className="text-[#707070]">9 años en el mercado</p>
               </div>
               <div>
                 <span className="flex items-center gap-1.5 font-bold uppercase tracking-[0.08em] text-[#707070] mb-1">
-                  <Calendar className="w-3.5 h-3.5 text-black" />
-                  Horarios
+                  <Truck className="w-3.5 h-3.5 text-black" />
+                  Envíos
                 </span>
-                <p className="font-semibold text-black">Lun – Sáb: 10:00 – 20:00</p>
-                <p className="text-[#707070]">Dom: 11:00 – 17:00</p>
+                <p className="font-semibold text-black">Contraentrega a toda Colombia</p>
+                <p className="text-[#707070]">Pagas cuando recibes</p>
               </div>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setModalOpen(true)}
-              className="h-12 px-6 rounded border-[1.5px] border-black bg-white text-black font-display text-xs font-bold uppercase tracking-[0.08em] hover:bg-[#00FF00] active:translate-x-[1px] active:translate-y-[1px] transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0"
+            <a
+              href={whatsAppLink()}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="h-12 px-6 rounded border-[1.5px] border-black bg-white text-black font-display text-xs font-bold uppercase tracking-[0.08em] hover:bg-[#00FF00] active:translate-x-[1px] active:translate-y-[1px] transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center"
             >
-              Reservar Prueba / Sorteo Drop
-            </button>
+              Escríbenos por WhatsApp
+            </a>
           </div>
         </div>
       </div>

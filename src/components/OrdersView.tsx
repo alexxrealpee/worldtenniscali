@@ -1,3 +1,5 @@
+import { PaymentProofUploader } from './PaymentProof';
+import { PAYMENT_METHOD_LABELS, needsPaymentProof } from '../data/payments';
 import { User } from 'firebase/auth';
 import { ArrowLeft, CalendarCheck, Layers, LayoutDashboard, Package, Pencil, Plus } from 'lucide-react';
 import { CustomerProfile, DropReservation, Order } from '../types/store';
@@ -172,12 +174,20 @@ export function OrdersView({
 
                 <div className="pt-3 border-t border-[#E5E5E5] flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="text-[#707070]">
-                    {order.city} · {order.address}
+                    {order.city} · {order.address} · Pago: {PAYMENT_METHOD_LABELS[order.paymentMethod] ?? order.paymentMethod}
                   </span>
                   <span className="font-display text-base font-bold tabular-nums text-black">
                     {formatCOP(order.totalCop)}
                   </span>
                 </div>
+
+                {!isAdminUser &&
+                  needsPaymentProof(order.paymentMethod) &&
+                  order.status !== 'Cancelado' &&
+                  order.userId &&
+                  order.userId === firebaseUser?.uid && (
+                    <PaymentProofUploader orderId={order.id} existingUrl={order.paymentProofUrl} />
+                  )}
               </div>
             ))
           )}

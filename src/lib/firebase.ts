@@ -7,6 +7,7 @@ import {
   sendEmailVerification,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateProfile,
   User,
@@ -52,15 +53,30 @@ import {
 } from '../types/store';
 
 export const ADMIN_BOOTSTRAP_EMAIL = 'alexxrealpee@gmail.com';
+/** Correos con acceso de administrador (mantener igual en firestore.rules, storage.rules y server.ts). */
+export const ADMIN_EMAILS: readonly string[] = [
+  'alexxrealpee@gmail.com',
+  'worldtenniscolombia@gmail.com',
+];
+export function isAdminEmail(email: string | null | undefined): boolean {
+  return !!email && ADMIN_EMAILS.includes(email.trim().toLowerCase());
+}
 export const MEDIA_STORAGE_BUCKET = 'gs://worldtenniscali-551d9.firebasestorage.app';
 
 const rawBucket =
   import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || firebaseConfigJson.storageBucket;
 const normalizedBucketUrl = rawBucket.startsWith('gs://') ? rawBucket : `gs://${rawBucket}`;
 
+// En worldtenniscali.com el inicio de sesión con Google usa el propio dominio
+// (archivos en public/__/auth). Así Safari/iPhone no lo bloquea por ser de otro sitio.
+const SELF_HOSTED_AUTH_HOSTS = ['worldtenniscali.com', 'www.worldtenniscali.com'];
+const currentHostname = typeof window !== 'undefined' ? window.location.hostname : '';
+
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || firebaseConfigJson.apiKey,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || firebaseConfigJson.authDomain,
+  authDomain: SELF_HOSTED_AUTH_HOSTS.includes(currentHostname)
+    ? currentHostname
+    : import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || firebaseConfigJson.authDomain,
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || firebaseConfigJson.projectId,
   storageBucket: rawBucket,
   messagingSenderId:
@@ -275,7 +291,7 @@ export async function verifyFirestoreProductsAccess(): Promise<{
 
 export async function checkIsAdminUser(user: User | null): Promise<boolean> {
   if (!user || !user.email) return false;
-  if (user.email.trim().toLowerCase() === ADMIN_BOOTSTRAP_EMAIL) {
+  if (isAdminEmail(user.email)) {
     return true;
   }
   try {
@@ -288,7 +304,7 @@ export async function checkIsAdminUser(user: User | null): Promise<boolean> {
 
 export async function ensureAdminRecordInFirestore(user: User): Promise<void> {
   if (!user.email) return;
-  if (user.email.trim().toLowerCase() !== ADMIN_BOOTSTRAP_EMAIL) return;
+  if (!isAdminEmail(user.email)) return;
   if (!user.emailVerified) return;
 
   try {
@@ -370,7 +386,16 @@ export async function registerCustomerWithEmail(input: {
 }
 
 export async function signInWithGooglePopup() {
-  return signInWithPopup(auth, googleProvider);
+  try {
+    return await signInWithPopup(auth, googleProvider);
+  } catch (error) {
+    // Si el navegador bloquea la ventana emergente, se abre Google en la misma pestaña
+    const code = (error as { code?: string })?.code ?? '';
+    if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+      await signInWithRedirect(auth, googleProvider);
+    }
+    throw error;
+  }
 }
 
 export async function sendAdminVerificationEmail(user: User) {
@@ -835,6 +860,69 @@ export async function saveOrderToFirestore(order: Order): Promise<void> {
   }
 }
 
+/**
+ * Comprime la foto del comprobante, la sube a Storage
+ * (payment-proofs/<uid>/...) y la enlaza al pedido.
+ */
+export async function uploadPaymentProof(
+  orderId: string,
+  file: File,
+  onStage?: (stage: 'compressing' | 'uploading' | 'saving', percent?: number) => void
+): Promise<{ url: string; uploadedAt: string; originalBytes: number; compressedBytes: number }> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Inicia sesión para subir el comprobante.');
+  if (!file.type.startsWith('image/')) throw new Error('El comprobante debe ser una imagen (foto o captura).');
+
+  onStage?.('compressing');
+  const { blob, mimeType, stats } = await compressImageBlob(file, IMAGE_PROFILES.receipt);
+  if (!/^image\/(jpeg|png|webp)$/.test(mimeType)) {
+    throw new Error('Formato de imagen no compatible. Usa una foto JPG o PNG.');
+  }
+  if (blob.size > 3 * 1024 * 1024) throw new Error('La imagen es demasiado pesada (máximo 3 MB).');
+
+  const ext = mimeType === 'image/webp' ? 'webp' : mimeType === 'image/png' ? 'png' : 'jpg';
+  const safeId = orderId.replace(/[^A-Za-z0-9_-]/g, '');
+  const fileRef = ref(storage, `payment-proofs/${user.uid}/${safeId}-${Date.now()}.${ext}`);
+
+  onStage?.('uploading', 0);
+  await new Promise<void>((resolve, reject) => {
+    const task = uploadBytesResumable(fileRef, blob, { contentType: mimeType });
+    task.on(
+      'state_changed',
+      (snap) => onStage?.('uploading', Math.round((snap.bytesTransferred / Math.max(1, snap.totalBytes)) * 100)),
+      reject,
+      () => resolve()
+    );
+  });
+  const url = await getDownloadURL(fileRef);
+
+  onStage?.('saving');
+  const uploadedAt = new Date().toISOString();
+  try {
+    await updateDoc(doc(db, 'orders', orderId), { paymentProofUrl: url, paymentProofAt: uploadedAt });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `orders/${orderId}`);
+  }
+  return { url, uploadedAt, originalBytes: stats.originalBytes, compressedBytes: stats.compressedBytes };
+}
+
+/** Elimina el pedido (solo admin) y, si tiene, la foto del comprobante. */
+export async function deleteOrderFromFirestore(order: Pick<Order, 'id' | 'paymentProofUrl'>): Promise<void> {
+  const path = `orders/${order.id}`;
+  try {
+    await deleteDoc(doc(db, 'orders', order.id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+  if (order.paymentProofUrl && isStorageUrl(order.paymentProofUrl)) {
+    try {
+      await deleteObject(ref(storage, order.paymentProofUrl));
+    } catch {
+      // El pedido ya se borró; un archivo huérfano no bloquea
+    }
+  }
+}
+
 export async function updateOrderStatusInFirestore(
   orderId: string,
   status: OrderStatus
@@ -911,6 +999,8 @@ export const IMAGE_PROFILES = {
   photo: { maxDim: 1200, targetBytes: 120 * 1024, startQuality: 0.8, minQuality: 0.6 },
   // Miniatura para tarjetas del catálogo
   thumbnail: { maxDim: 480, targetBytes: 28 * 1024, startQuality: 0.72, minQuality: 0.5 },
+  // Comprobante de pago: legible (texto pequeño) pero liviano
+  receipt: { maxDim: 1600, targetBytes: 220 * 1024, startQuality: 0.82, minQuality: 0.55 },
 } as const;
 
 export type ImageProfile = (typeof IMAGE_PROFILES)[keyof typeof IMAGE_PROFILES];

@@ -38,7 +38,7 @@ service cloud.firestore {
           (isVerifiedUser() || request.auth.token.firebase.sign_in_provider == 'google.com') &&
           'email' in request.auth.token &&
           request.auth.token.email is string &&
-          request.auth.token.email.lower() == 'alexxrealpee@gmail.com'
+          request.auth.token.email.lower() in ['alexxrealpee@gmail.com', 'worldtenniscolombia@gmail.com']
         ) ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
@@ -81,7 +81,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'userId', 'createdAt', 'customerName', 'email', 'phone',
           'city', 'address', 'deliveryMethod', 'paymentMethod', 'items',
-          'subtotalCop', 'discountCop', 'shippingCop', 'totalCop', 'status'
+          'subtotalCop', 'discountCop', 'shippingCop', 'totalCop', 'status',
+          'paymentProofUrl', 'paymentProofAt'
         ]) &&
         isValidId(data.id) &&
         (!('userId' in data) || (data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128)) &&
@@ -92,7 +93,10 @@ service cloud.firestore {
         data.city is string && data.city.size() >= 1 && data.city.size() <= 80 &&
         data.address is string && data.address.size() >= 1 && data.address.size() <= 240 &&
         data.deliveryMethod in ['cali-same-day', 'national-express', 'granada-pickup'] &&
-        data.paymentMethod in ['nequi-pse', 'card', 'contraentrega'] &&
+        data.paymentMethod in ['transferencia', 'efecty', 'contraentrega', 'nequi-pse', 'card'] &&
+        (!('paymentProofUrl' in data) || (data.paymentProofUrl is string && data.paymentProofUrl.size() <= 1000 &&
+          data.paymentProofUrl.matches('^https://firebasestorage[.]googleapis[.]com/.*'))) &&
+        (!('paymentProofAt' in data) || (data.paymentProofAt is string && data.paymentProofAt.size() <= 64)) &&
         data.items is list && data.items.size() >= 1 && data.items.size() <= 50 && data.items[0] is map &&
         (!('subtotalCop' in data) || (data.subtotalCop is number && data.subtotalCop >= 0)) &&
         (!('discountCop' in data) || (data.discountCop is number && data.discountCop >= 0)) &&
@@ -181,10 +185,15 @@ service cloud.firestore {
         isAdmin() ||
         (isGoogleUser() && 'userId' in incoming() && incoming().userId == request.auth.uid)
       );
-      allow update: if isAdmin() && isValidId(orderId) && isValidOrder(incoming()) &&
+      // Admin: estado/dirección. Cliente dueño: solo adjuntar su comprobante de pago.
+      allow update: if isValidId(orderId) && isValidOrder(incoming()) &&
         incoming().id == existing().id &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'address', 'city']);
+        incoming().createdAt == existing().createdAt && (
+          (isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'address', 'city', 'paymentProofUrl', 'paymentProofAt'])) ||
+          (isSignedIn() && existing().get('userId', '') == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['paymentProofUrl', 'paymentProofAt']))
+        );
       allow delete: if isAdmin() && isValidId(orderId);
     }
 

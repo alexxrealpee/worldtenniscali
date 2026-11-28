@@ -1,3 +1,4 @@
+import { SizeGuideModal, SizeGuideTables, defaultSizeGuideTab } from './SizeGuide';
 import {
   ArrowLeft,
   Check,
@@ -68,7 +69,7 @@ export function ProductDetailView({
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
   const [zoomOpen, setZoomOpen] = useState(false);
 
-  const [openAccordion, setOpenAccordion] = useState<'vision' | 'specs' | 'shipping' | null>('specs');
+  const [openAccordion, setOpenAccordion] = useState<'vision' | 'specs' | 'sizes' | 'shipping' | null>('specs');
 
   const selectedSizeObj = sneaker.sizes.find((s) => s.size === selectedSize);
   const colNumber = selectedSizeObj?.colSize ?? SIZE_CONVERSION[selectedSize].eu;
@@ -114,7 +115,7 @@ export function ProductDetailView({
     window.setTimeout(() => setCopiedShare(false), 1800);
   };
 
-  const toggleAccordion = (key: 'vision' | 'specs' | 'shipping') => {
+  const toggleAccordion = (key: 'vision' | 'specs' | 'sizes' | 'shipping') => {
     setOpenAccordion((prev) => (prev === key ? null : key));
   };
 
@@ -563,6 +564,30 @@ export function ProductDetailView({
                 )}
               </div>
 
+              {/* Acordeón: Guía de tallas */}
+              <div className="border border-[#E5E5E5] rounded-xl overflow-hidden bg-white">
+                <button
+                  type="button"
+                  onClick={() => toggleAccordion('sizes')}
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-[#F6F3F2] transition-colors"
+                >
+                  <span className="flex items-center gap-2.5 font-display text-xs font-bold uppercase tracking-[0.06em] text-black">
+                    <Ruler className="w-4 h-4 text-[#026e00]" />
+                    <span>GUÍA DE TALLAS</span>
+                  </span>
+                  {openAccordion === 'sizes' ? (
+                    <ChevronUp className="w-4 h-4 text-black" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-[#707070]" />
+                  )}
+                </button>
+                {openAccordion === 'sizes' && (
+                  <div className="px-4 pb-4 pt-3 border-t border-[#F0EDEC]">
+                    <SizeGuideTables initialTab={defaultSizeGuideTab(sneaker.gender)} />
+                  </div>
+                )}
+              </div>
+
               {/* Acordeón 3 */}
               <div className="border border-[#E5E5E5] rounded-xl overflow-hidden bg-white">
                 <button
@@ -709,57 +734,11 @@ export function ProductDetailView({
       </div>
 
       {/* Modal Guía de Tallas */}
-      {sizeGuideOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Tabla de Conversión de Tallas"
-          onClick={() => setSizeGuideOpen(false)}
-        >
-          <div
-            className="bg-white border-[1.5px] border-black rounded-lg brutalist-shadow w-full max-w-md p-6"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-4 border-b border-black mb-4">
-              <h3 className="font-display text-lg font-bold uppercase tracking-[-0.02em]">
-                Conversión de Tallas (Colombia / US)
-              </h3>
-              <button
-                type="button"
-                onClick={() => setSizeGuideOpen(false)}
-                aria-label="Cerrar guía de tallas"
-                className="h-9 w-9 flex items-center justify-center rounded border-[1.5px] border-black hover:bg-[#00FF00] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <table className="w-full text-left text-xs font-mono tabular-nums">
-              <thead>
-                <tr className="border-b-[1.5px] border-black text-[#707070] uppercase">
-                  <th className="py-2">COL / EU</th>
-                  <th className="py-2">US</th>
-                  <th className="py-2 text-right">Largo del Pie (CM)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(Object.keys(SIZE_CONVERSION) as UsSize[]).map((us, i) => (
-                  <tr
-                    key={us}
-                    className={i % 2 === 1 ? 'bg-[#F5F5F5]' : 'bg-white'}
-                  >
-                    <td className="py-2.5 px-1 font-bold">{SIZE_CONVERSION[us].eu} COL</td>
-                    <td className="py-2.5 px-1">{us}</td>
-                    <td className="py-2.5 px-1 text-right">
-                      {SIZE_CONVERSION[us].cm} cm
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      <SizeGuideModal
+        open={sizeGuideOpen}
+        onClose={() => setSizeGuideOpen(false)}
+        initialTab={defaultSizeGuideTab(sneaker.gender)}
+      />
 
       {/* Modal Zoom de Imagen */}
       {zoomOpen && (

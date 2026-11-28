@@ -1,3 +1,4 @@
+import { SizeGuideModal } from './SizeGuide';
 import {
   ArrowLeftRight,
   Check,
@@ -829,47 +830,7 @@ export function CatalogGalleryView({
         </div>
       )}
 
-      {sizeTableOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Guía de tallas"
-          onClick={() => setSizeTableOpen(false)}
-        >
-          <div className="bg-white border-[1.5px] border-black rounded-lg w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between pb-4 border-b border-black mb-4">
-              <h3 className="font-display text-lg font-bold uppercase tracking-[-0.02em]">Guía de tallas (COL / US)</h3>
-              <button
-                type="button"
-                onClick={() => setSizeTableOpen(false)}
-                aria-label="Cerrar guía"
-                className="h-9 w-9 flex items-center justify-center rounded border-[1.5px] border-black hover:bg-[#00FF00] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <table className="w-full text-left text-xs font-mono tabular-nums">
-              <thead>
-                <tr className="border-b-[1.5px] border-black text-[#707070] uppercase">
-                  <th className="py-2">COL / EU</th>
-                  <th className="py-2">US</th>
-                  <th className="py-2 text-right">Largo (cm)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {SIZE_TILES.map(({ us, col }, i) => (
-                  <tr key={us} className={i % 2 ? 'bg-[#F5F5F5]' : ''}>
-                    <td className="py-2.5 px-1 font-bold">{col} COL</td>
-                    <td className="py-2.5 px-1">{us}</td>
-                    <td className="py-2.5 px-1 text-right">{SIZE_CONVERSION[us].cm} cm</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      <SizeGuideModal open={sizeTableOpen} onClose={() => setSizeTableOpen(false)} />
     </div>
   );
 }

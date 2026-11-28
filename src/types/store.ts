@@ -50,9 +50,10 @@ export interface CartItem {
 
 export type DeliveryMethod = 'cali-same-day' | 'national-express' | 'granada-pickup';
 
-export type PaymentMethod = 'nequi-pse' | 'card' | 'contraentrega';
+export type PaymentMethod = 'transferencia' | 'efecty' | 'contraentrega' | 'nequi-pse' | 'card';
 
 export type OrderStatus =
+  | 'Pendiente — Verificando Pago'
   | 'Confirmado — Preparando Despacho'
   | 'Confirmado — Pago Contraentrega'
   | 'Empacando en Bodega'
@@ -86,6 +87,9 @@ export interface Order {
   shippingCop: number;
   totalCop: number;
   status: OrderStatus | string;
+  /** Foto del comprobante de pago (Firebase Storage), subida por el cliente. */
+  paymentProofUrl?: string;
+  paymentProofAt?: string;
 }
 
 export type ReservationStatus = 'Pendiente' | 'Confirmada' | 'Asistió' | 'Cancelada';

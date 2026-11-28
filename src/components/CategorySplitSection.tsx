@@ -44,9 +44,9 @@ export function CategorySplitSection({ onSelectGender }: CategorySplitSectionPro
             className="group relative rounded-xl overflow-hidden border-[1.5px] border-black bg-[#161716] aspect-[3/4] sm:aspect-[16/11] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00FF00]"
           >
             <ResilientImage
-              src="/src/assets/images/sneaker_obsidian_runner_1795326726671.jpg"
+              src="/categories/hombre.webp"
               alt="Colección Sneakers Hombre"
-              className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300 ease-out"
+              className="w-full h-full object-cover object-[center_40%] group-hover:scale-105 transition-transform duration-300 ease-out"
               fallbackLabel="COLECCIÓN HOMBRE"
             />
             <div
@@ -105,9 +105,9 @@ export function CategorySplitSection({ onSelectGender }: CategorySplitSectionPro
             className="group relative rounded-xl overflow-hidden border-[1.5px] border-black bg-[#1c1c1c] aspect-[3/4] sm:aspect-[16/11] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00FF00]"
           >
             <ResilientImage
-              src="/src/assets/images/sneaker_court_monolith_1795326726301.jpg"
+              src="/categories/mujer.webp"
               alt="Colección Sneakers Mujer"
-              className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300 ease-out"
+              className="w-full h-full object-cover object-[center_45%] group-hover:scale-105 transition-transform duration-300 ease-out"
               fallbackLabel="COLECCIÓN MUJER"
             />
             <div

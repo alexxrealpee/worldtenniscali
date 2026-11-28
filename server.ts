@@ -5,7 +5,7 @@ import fs from 'fs';
 import path from 'path';
 
 const PORT = Number(process.env.PORT) || 3000;
-const ADMIN_BOOTSTRAP_EMAIL = 'alexxrealpee@gmail.com';
+const ADMIN_EMAILS = ['alexxrealpee@gmail.com', 'worldtenniscolombia@gmail.com'];
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
 
 const ROOT_DIR = process.cwd();
@@ -108,7 +108,7 @@ async function verifyAdminRequest(req: Request): Promise<VerifiedAdmin | null> {
       return null;
     }
 
-    if (user.email.trim().toLowerCase() !== ADMIN_BOOTSTRAP_EMAIL) {
+    if (!ADMIN_EMAILS.includes(user.email.trim().toLowerCase())) {
       return null;
     }
 

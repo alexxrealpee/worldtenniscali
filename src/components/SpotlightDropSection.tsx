@@ -3,6 +3,9 @@ import { Sneaker } from '../types/store';
 import { formatCOPNumber } from '../utils/formatters';
 import { ResilientImage } from './ResilientImage';
 
+/** Foto del drop de la semana (public/spotlight). */
+const SPOTLIGHT_IMAGE = '/spotlight/drop-semana.webp';
+
 interface SpotlightDropSectionProps {
   sneaker: Sneaker;
   onInspect: (sneaker: Sneaker) => void;
@@ -33,10 +36,11 @@ export function SpotlightDropSection({
             {/* Imagen del Producto */}
             <div
               onClick={() => onInspect(sneaker)}
-              className="relative rounded-xl overflow-hidden bg-[#1a1d1a] border border-white/15 aspect-[16/10] cursor-pointer"
+              className="relative rounded-xl overflow-hidden bg-[#1a1d1a] border border-white/15 aspect-[4/5] cursor-pointer"
             >
               <ResilientImage
-                src={sneaker.image}
+                src={SPOTLIGHT_IMAGE}
+                fallbackSrc={sneaker.image}
                 alt={sneaker.name}
                 className="w-full h-full object-cover object-center"
               />
@@ -177,12 +181,13 @@ export function SpotlightDropSection({
               }
             }}
             aria-label={`Inspeccionar ${sneaker.name}`}
-            className="group relative rounded-2xl overflow-hidden border border-white/15 bg-[#191c19] aspect-[16/10] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00FF00]"
+            className="group relative rounded-2xl overflow-hidden border border-white/15 bg-[#191c19] aspect-[5/4] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00FF00]"
           >
             <ResilientImage
-              src={sneaker.image}
+              src={SPOTLIGHT_IMAGE}
+              fallbackSrc={sneaker.image}
               alt={sneaker.name}
-              className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300 ease-out"
+              className="w-full h-full object-cover object-[center_45%] group-hover:scale-105 transition-transform duration-300 ease-out"
               fallbackLabel={sneaker.name}
             />
             <div

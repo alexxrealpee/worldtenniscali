@@ -1,3 +1,4 @@
+import { PAYMENT_METHOD_LABELS, needsPaymentProof } from '../data/payments';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -6,7 +7,6 @@ import {
   CloudUpload,
   Copy,
   ExternalLink,
-  FileSpreadsheet,
   HardDrive,
   ImageDown,
   ImagePlus,
@@ -93,6 +93,7 @@ interface AdminPanelViewProps {
   onCreateManualOrder: (order: Order) => void;
   onUpdateReservationStatus: (reservationId: string, status: ReservationStatus) => void;
   onDeleteReservation: (reservationId: string) => void;
+  onDeleteOrder?: (order: Order) => Promise<void>;
   onSaveSettings: (settings: StoreSettings) => void;
   onResetSettings: () => void;
   requestedNav?: { section: AdminSection; openNewProduct?: boolean; nonce: number } | null;
@@ -111,6 +112,7 @@ const LOCAL_PRODUCT_IMAGES: { label: string; src: string }[] = [
 ];
 
 const ORDER_STATUS_OPTIONS: OrderStatus[] = [
+  'Pendiente — Verificando Pago',
   'Confirmado — Preparando Despacho',
   'Confirmado — Pago Contraentrega',
   'Empacando en Bodega',
@@ -210,6 +212,7 @@ export function AdminPanelView({
   onCreateManualOrder,
   onUpdateReservationStatus,
   onDeleteReservation,
+  onDeleteOrder,
   onSaveSettings,
   onResetSettings,
   requestedNav = null,
@@ -257,12 +260,33 @@ export function AdminPanelView({
 
   // Modal de venta manual POS
   const [posModalOpen, setPosModalOpen] = useState(false);
+  const [orderToDelete, setOrderToDelete] = useState<Order | null>(null);
+  const [deletingOrder, setDeletingOrder] = useState(false);
+  const [deleteOrderError, setDeleteOrderError] = useState<string | null>(null);
+
+  const confirmDeleteOrder = async () => {
+    if (!orderToDelete || !onDeleteOrder) return;
+    setDeletingOrder(true);
+    setDeleteOrderError(null);
+    try {
+      await onDeleteOrder(orderToDelete);
+      setOrderToDelete(null);
+    } catch (err) {
+      setDeleteOrderError(
+        err instanceof Error && err.message
+          ? `No se pudo eliminar: ${err.message}`
+          : 'No se pudo eliminar el pedido. Revisa tu conexión e inténtalo de nuevo.'
+      );
+    } finally {
+      setDeletingOrder(false);
+    }
+  };
   const [posCustomerName, setPosCustomerName] = useState('');
   const [posPhone, setPosPhone] = useState('');
   const [posCity, setPosCity] = useState('Cali');
   const [posProductId, setPosProductId] = useState(products[0]?.id ?? '');
   const [posSize, setPosSize] = useState<UsSize>('US 9');
-  const [posPayment, setPosPayment] = useState<PaymentMethod>('nequi-pse');
+  const [posPayment, setPosPayment] = useState<PaymentMethod>('transferencia');
   const [posDelivery, setPosDelivery] = useState<DeliveryMethod>('granada-pickup');
 
   // Configuración tienda local form
@@ -365,8 +389,21 @@ export function AdminPanelView({
       (o) => o.status !== 'Entregado' && o.status !== 'Cancelado'
     ).length;
 
+    const customerKeys = new Set(
+      validOrders
+        .map((o) => (o.userId || o.email || o.phone || o.customerName || '').trim().toLowerCase())
+        .filter(Boolean)
+    );
+    const unitsSold = validOrders.reduce(
+      (sum, o) => sum + o.items.reduce((n, it) => n + (it.quantity || 0), 0),
+      0
+    );
+
     return {
       totalRevenue,
+      averageTicket: validOrders.length > 0 ? Math.round(totalRevenue / validOrders.length) : 0,
+      customersCount: customerKeys.size,
+      unitsSold,
       validOrdersCount: validOrders.length,
       pendingOrders,
       activeOffers,
@@ -376,15 +413,41 @@ export function AdminPanelView({
     };
   }, [products, orders]);
 
-  const categoryDistribution = useMemo(() => {
-    return CATEGORIES.map((cat) => {
-      const items = products.filter((p) => p.category === cat);
-      const avgPrice =
-        items.length > 0
-          ? Math.round(items.reduce((s, p) => s + p.priceCop, 0) / items.length)
-          : 0;
-      return { category: cat, count: items.length, avgPrice };
+  // Distribución real del catálogo por marca (campo "brand" de cada producto)
+  const brandDistribution = useMemo(() => {
+    const groups = new Map<string, { brand: string; count: number; offers: number; total: number }>();
+    products.forEach((p) => {
+      const label = (p.brand || '').trim() || 'Sin marca';
+      const key = label.toLowerCase();
+      const g = groups.get(key) ?? { brand: label, count: 0, offers: 0, total: 0 };
+      g.count += 1;
+      g.total += p.priceCop || 0;
+      if (p.isOffer) g.offers += 1;
+      groups.set(key, g);
     });
+    const sorted = [...groups.values()].sort((a, b) => b.count - a.count);
+    const TOP = 8;
+    const top = sorted.slice(0, TOP);
+    const rest = sorted.slice(TOP);
+    const rows = top.map((g) => ({
+      brand: g.brand,
+      search: g.brand,
+      count: g.count,
+      offers: g.offers,
+      avgPrice: g.count > 0 ? Math.round(g.total / g.count) : 0,
+    }));
+    if (rest.length > 0) {
+      const count = rest.reduce((n, g) => n + g.count, 0);
+      const total = rest.reduce((n, g) => n + g.total, 0);
+      rows.push({
+        brand: `Otras marcas (${rest.length})`,
+        search: '',
+        count,
+        offers: rest.reduce((n, g) => n + g.offers, 0),
+        avgPrice: count > 0 ? Math.round(total / count) : 0,
+      });
+    }
+    return { rows, brandsCount: groups.size };
   }, [products]);
 
   const filteredProducts = useMemo(() => {
@@ -587,16 +650,6 @@ export function AdminPanelView({
               <Plus className="w-3.5 h-3.5" />
               <span>Nuevo Sneaker</span>
             </button>
-            {onImportProducts && (
-              <button
-                type="button"
-                onClick={() => setImportOpen(true)}
-                className="h-10 px-4 rounded-lg border border-black bg-white text-black font-display text-xs font-bold uppercase tracking-[0.06em] hover:bg-[#00FF00] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                <span>Importar CSV</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={() => {
@@ -607,14 +660,6 @@ export function AdminPanelView({
             >
               <ShoppingBag className="w-3.5 h-3.5" />
               <span>Venta POS</span>
-            </button>
-            <button
-              type="button"
-              onClick={onSyncCatalogToCloud}
-              className="h-10 px-3.5 rounded-lg border border-black bg-white text-black font-display text-xs font-bold uppercase tracking-[0.06em] hover:bg-[#00FF00] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <CloudUpload className="w-3.5 h-3.5" />
-              <span>Subir a Firestore</span>
             </button>
             <button
               type="button"
@@ -775,12 +820,6 @@ export function AdminPanelView({
             <div className="font-mono text-[10px] text-[#5E5E5E] break-all">
               Storage: {firebaseStorageBucketUrl}
             </div>
-            <div className="pt-2 border-t border-[#E5E5E5] mt-2">
-              <div className="font-bold uppercase tracking-[0.06em] text-black">
-                Sede Operativa
-              </div>
-              <div>Av. 9 Norte #15N-42 · Granada</div>
-            </div>
           </div>
         </aside>
 
@@ -799,7 +838,7 @@ export function AdminPanelView({
                     {formatCOP(kpis.totalRevenue)}
                   </div>
                   <div className="text-xs text-[#026e00] font-medium mt-1 font-mono tabular-nums">
-                    {kpis.validOrdersCount} pedidos válidos · {kpis.pendingOrders} en curso
+                    {kpis.validOrdersCount} {kpis.validOrdersCount === 1 ? 'pedido válido' : 'pedidos válidos'} · {kpis.pendingOrders} en curso
                   </div>
                 </div>
 
@@ -811,7 +850,7 @@ export function AdminPanelView({
                     {products.length} modelos
                   </div>
                   <div className="text-xs text-[#5E5E5E] mt-1 font-mono tabular-nums">
-                    {kpis.activeOffers} con descuento activo
+                    {brandDistribution.brandsCount} marcas · {kpis.activeOffers} con descuento activo
                   </div>
                 </div>
 
@@ -823,19 +862,19 @@ export function AdminPanelView({
                     {kpis.availableSizeSlots} / {kpis.totalSizeSlots}
                   </div>
                   <div className="text-xs text-[#5E5E5E] mt-1 font-mono tabular-nums">
-                    {kpis.lowStockProducts.length} siluetas con stock ajustado
+                    {kpis.lowStockProducts.length} modelos con 4 tallas o menos
                   </div>
                 </div>
 
                 <div className="bg-white border border-[#E5E5E5] rounded-xl p-5">
                   <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#707070] block mb-2">
-                    Pases Tienda Granada
+                    Ticket Promedio
                   </span>
                   <div className="font-display text-2xl font-bold text-black font-mono tabular-nums">
-                    {reservations.length} reservas
+                    {kpis.averageTicket > 0 ? formatCOP(kpis.averageTicket) : '—'}
                   </div>
-                  <div className="text-xs text-[#5E5E5E] mt-1">
-                    Sorteos y pruebas privadas
+                  <div className="text-xs text-[#5E5E5E] mt-1 font-mono tabular-nums">
+                    {kpis.customersCount} {kpis.customersCount === 1 ? 'cliente' : 'clientes'} · {kpis.unitsSold} {kpis.unitsSold === 1 ? 'par vendido' : 'pares vendidos'}
                   </div>
                 </div>
               </div>
@@ -845,7 +884,7 @@ export function AdminPanelView({
                 <div className="xl:col-span-7 bg-white border border-[#E5E5E5] rounded-xl p-5">
                   <div className="flex items-center justify-between pb-3 border-b border-[#E5E5E5] mb-4">
                     <h2 className="font-display text-sm font-bold uppercase tracking-[0.04em] text-black">
-                      Distribución del Catálogo por Categoría
+                      Distribución del Catálogo por Marca
                     </h2>
                     <button
                       type="button"
@@ -860,16 +899,33 @@ export function AdminPanelView({
                     <table className="w-full text-left text-xs">
                       <thead>
                         <tr className="border-b border-[#E5E5E5] text-[#707070] uppercase text-[10px]">
-                          <th className="py-2 font-bold">Categoría</th>
+                          <th className="py-2 font-bold">Marca</th>
                           <th className="py-2 font-bold text-right">Modelos</th>
+                          <th className="py-2 font-bold text-right">En oferta</th>
                           <th className="py-2 font-bold text-right">Precio Promedio</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#E5E5E5]">
-                        {categoryDistribution.map((row) => (
-                          <tr key={row.category} className="h-10 hover:bg-[#F5F5F5]">
-                            <td className="py-2 font-semibold text-black">{row.category}</td>
+                        {brandDistribution.rows.length === 0 && (
+                          <tr>
+                            <td colSpan={4} className="py-6 text-center text-[#707070]">
+                              Aún no hay productos en el catálogo.
+                            </td>
+                          </tr>
+                        )}
+                        {brandDistribution.rows.map((row) => (
+                          <tr
+                            key={row.brand}
+                            onClick={() => {
+                              setProductSearch(row.search);
+                              setSection('productos');
+                            }}
+                            className="h-10 hover:bg-[#F5F5F5] cursor-pointer"
+                            title={row.search ? `Ver productos ${row.brand}` : 'Ver inventario'}
+                          >
+                            <td className="py-2 font-semibold text-black">{row.brand}</td>
                             <td className="py-2 text-right font-mono tabular-nums">{row.count}</td>
+                            <td className="py-2 text-right font-mono tabular-nums">{row.offers}</td>
                             <td className="py-2 text-right font-mono tabular-nums font-semibold">
                               {row.avgPrice > 0 ? formatCOP(row.avgPrice) : '—'}
                             </td>
@@ -1497,8 +1553,31 @@ export function AdminPanelView({
 
                         <div className="text-xs text-[#5E5E5E]">
                           {order.city} · {order.address} · Pago:{' '}
-                          <strong className="text-black uppercase">{order.paymentMethod}</strong>
+                          <strong className="text-black uppercase">
+                            {PAYMENT_METHOD_LABELS[order.paymentMethod] ?? order.paymentMethod}
+                          </strong>
                         </div>
+
+                        {order.paymentProofUrl ? (
+                          <a
+                            href={order.paymentProofUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-2 text-xs font-semibold text-[#026e00] hover:underline"
+                          >
+                            <img
+                              src={order.paymentProofUrl}
+                              alt={`Comprobante del pedido ${order.id}`}
+                              loading="lazy"
+                              className="h-12 w-12 rounded border border-[#E5E5E5] object-cover bg-[#F5F5F5]"
+                            />
+                            <span>Ver comprobante de pago</span>
+                          </a>
+                        ) : needsPaymentProof(order.paymentMethod) && order.status !== 'Cancelado' ? (
+                          <div className="text-[11px] font-semibold text-[#b45309]">
+                            Sin comprobante de pago todavía
+                          </div>
+                        ) : null}
 
                         <div className="text-xs text-black font-medium">
                           {order.items
@@ -1525,12 +1604,30 @@ export function AdminPanelView({
                           }
                           className="h-10 px-3 rounded-lg border border-black bg-[#F5F5F5] text-xs font-semibold text-black cursor-pointer"
                         >
+                          {!ORDER_STATUS_OPTIONS.includes(order.status as OrderStatus) && (
+                            <option value={order.status}>{order.status}</option>
+                          )}
                           {ORDER_STATUS_OPTIONS.map((st) => (
                             <option key={st} value={st}>
                               {st}
                             </option>
                           ))}
                         </select>
+
+                        {onDeleteOrder && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteOrderError(null);
+                              setOrderToDelete(order);
+                            }}
+                            aria-label={`Eliminar pedido ${order.id}`}
+                            title="Eliminar pedido"
+                            className="h-10 w-10 rounded-lg border border-[#E5E5E5] text-[#ba1a1a] inline-flex items-center justify-center hover:border-[#ba1a1a] hover:bg-[#ba1a1a]/10 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -2512,6 +2609,58 @@ export function AdminPanelView({
       )}
 
       {/* ==================== MODAL VENTA POS GRANADA ==================== */}
+      {orderToDelete && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirmar eliminación de pedido"
+          onClick={() => !deletingOrder && setOrderToDelete(null)}
+        >
+          <div
+            className="w-full max-w-sm bg-white rounded-xl border-[1.5px] border-black p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="h-11 w-11 rounded-lg bg-[#ba1a1a]/10 text-[#ba1a1a] flex items-center justify-center">
+              <Trash2 className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-display text-base font-bold uppercase text-black">
+                ¿Eliminar pedido #{orderToDelete.id}?
+              </h3>
+              <p className="text-xs text-[#5E5E5E] mt-1.5 leading-relaxed">
+                {orderToDelete.customerName} · {formatCOP(orderToDelete.totalCop)}
+                <br />
+                Se borrará de Firebase{orderToDelete.paymentProofUrl ? ' junto con su comprobante de pago' : ''}. Esta acción no se puede deshacer.
+              </p>
+            </div>
+            {deleteOrderError && (
+              <p className="text-xs text-[#ba1a1a] bg-[#ba1a1a]/10 border border-[#ba1a1a] rounded p-2">
+                {deleteOrderError}
+              </p>
+            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={deletingOrder}
+                onClick={() => setOrderToDelete(null)}
+                className="flex-1 h-10 rounded-lg border border-black bg-white text-black font-display text-xs font-bold uppercase cursor-pointer disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={deletingOrder}
+                onClick={confirmDeleteOrder}
+                className="flex-1 h-10 rounded-lg border border-[#ba1a1a] bg-[#ba1a1a] text-white font-display text-xs font-bold uppercase cursor-pointer disabled:opacity-60"
+              >
+                {deletingOrder ? 'Eliminando…' : 'Sí, eliminar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {posModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
@@ -2642,7 +2791,8 @@ export function AdminPanelView({
                     onChange={(e) => setPosPayment(e.target.value as PaymentMethod)}
                     className="w-full h-10 px-3 rounded-lg border border-black bg-white font-semibold"
                   >
-                    <option value="nequi-pse">Nequi / PSE</option>
+                    <option value="transferencia">Transferencia / Nequi</option>
+                    <option value="efecty">Efecty / Supergiros</option>
                     <option value="card">Tarjeta / Datáfono</option>
                     <option value="contraentrega">Contraentrega</option>
                   </select>

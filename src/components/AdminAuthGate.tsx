@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   ADMIN_BOOTSTRAP_EMAIL,
+  ADMIN_EMAILS,
   firebaseProjectId,
   formatFirebaseAuthError,
   registerAdminWithEmail,
@@ -98,7 +99,7 @@ export function AdminAuthGate({
             </h1>
             <p className="text-xs text-[#5E5E5E] mt-1.5 leading-relaxed">
               Iniciaste sesión como <strong className="text-black">{user.email}</strong>, pero esta cuenta no tiene permisos de administrador. Inicia sesión con{' '}
-              <strong className="text-black">{ADMIN_BOOTSTRAP_EMAIL}</strong>.
+              <strong className="text-black">{ADMIN_EMAILS.join(' o ')}</strong>.
             </p>
           </div>
           <div className="flex flex-wrap gap-2.5">
@@ -223,7 +224,7 @@ export function AdminAuthGate({
           </div>
 
           <GoogleSignInButton
-            label={`Continuar con Google (${ADMIN_BOOTSTRAP_EMAIL})`}
+            label="Continuar con Google"
             loading={loading}
             onClick={handleGoogleLogin}
           />

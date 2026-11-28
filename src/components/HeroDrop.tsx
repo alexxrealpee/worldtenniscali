@@ -3,6 +3,9 @@ import { Sneaker } from '../types/store';
 import { formatCOP } from '../utils/formatters';
 import { ResilientImage } from './ResilientImage';
 
+/** Foto principal de la portada (public/hero). */
+const HERO_IMAGE = '/hero/hero-principal.webp';
+
 interface HeroDropProps {
   featuredSneaker: Sneaker;
   onInspectDrop: (sneaker: Sneaker) => void;
@@ -59,10 +62,11 @@ export function HeroDrop({
               className="relative rounded-xl overflow-hidden border border-white/15 bg-[#151A15] aspect-[16/10] mb-5 cursor-pointer"
             >
               <ResilientImage
-                src={featuredSneaker.image}
-              loading="eager"
-                alt={featuredSneaker.name}
-                className="w-full h-full object-cover object-center"
+                src={HERO_IMAGE}
+                fallbackSrc={featuredSneaker.image}
+                loading="eager"
+                alt="Sneakers WORLDTENNISCALI"
+                className="w-full h-full object-cover object-[center_62%]"
               />
               <div
                 aria-hidden="true"
@@ -211,10 +215,11 @@ export function HeroDrop({
             className="group relative rounded-2xl overflow-hidden bg-[#141614] border-[1.5px] border-black aspect-[5/4] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00FF00]"
           >
             <ResilientImage
-              src={featuredSneaker.image}
+              src={HERO_IMAGE}
+              fallbackSrc={featuredSneaker.image}
               loading="eager"
-              alt={`${featuredSneaker.name} vitrina principal`}
-              className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300 ease-out"
+              alt="Sneakers WORLDTENNISCALI vitrina principal"
+              className="w-full h-full object-cover object-[center_58%] group-hover:scale-105 transition-transform duration-300 ease-out"
               fallbackLabel={featuredSneaker.name}
             />
 

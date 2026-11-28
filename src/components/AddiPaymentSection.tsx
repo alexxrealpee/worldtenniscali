@@ -4,6 +4,9 @@ import { formatCOPNumber } from '../utils/formatters';
 import { getProductThumb } from '../utils/productImages';
 import { ResilientImage } from './ResilientImage';
 
+/** Foto del ejemplo de compra con Addi (public/payments). */
+const ADDI_EXAMPLE_IMAGE = '/payments/addi-ejemplo.webp';
+
 const ADDI_INSTALLMENTS = 3;
 const ADDI_MIN_PURCHASE_COP = 50000;
 const ADDI_LOGO = '/payments/addi.svg';
@@ -81,18 +84,18 @@ export function AddiPaymentSection({ exampleSneaker, onShopNow }: AddiPaymentSec
           <div className="bg-white rounded-2xl border border-[#E1E8E3] p-5 sm:p-6 shadow-[0_10px_30px_rgba(15,107,63,0.08)]">
             <div className="bg-[#F4F2EF] rounded-xl aspect-[4/3] flex items-center justify-center overflow-hidden">
               <ResilientImage
-                src={getProductThumb(exampleSneaker)}
-                fallbackSrc={exampleSneaker.image}
-                alt={exampleSneaker.name}
-                className="w-[85%] h-[85%] object-contain"
+                src={ADDI_EXAMPLE_IMAGE}
+                fallbackSrc={getProductThumb(exampleSneaker)}
+                alt="Sneakers pagados con Addi"
+                className="w-full h-full object-cover object-[center_45%]"
               />
             </div>
             <div className="mt-4 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <span className="text-[10px] font-bold uppercase tracking-[0.06em] text-[#707070]">
-                  {exampleSneaker.brand}
+                  Ejemplo de compra
                 </span>
-                <h3 className="font-display text-base font-bold uppercase truncate">{exampleSneaker.name}</h3>
+                <h3 className="font-display text-base font-bold uppercase truncate">Tus sneakers con Addi</h3>
               </div>
               <span className="font-mono text-xs text-[#707070] shrink-0 pt-4">
                 {formatCOPNumber(exampleSneaker.priceCop)}

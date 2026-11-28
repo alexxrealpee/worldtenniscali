@@ -13,7 +13,7 @@ service firebase.storage {
           request.auth.token.firebase.sign_in_provider == 'google.com') &&
         'email' in request.auth.token &&
         request.auth.token.email is string &&
-        request.auth.token.email.lower() == 'alexxrealpee@gmail.com';
+        request.auth.token.email.lower() in ['alexxrealpee@gmail.com', 'worldtenniscolombia@gmail.com'];
     }
 
     function isValidProductImage() {
@@ -21,6 +21,17 @@ service firebase.storage {
         request.resource.size > 0 &&
         request.resource.size <= 5 * 1024 * 1024 &&
         request.resource.contentType.matches('image/(jpeg|png|webp|avif)');
+    }
+
+    // Comprobantes de pago: cada cliente sube los suyos; solo él y el admin los ven
+    match /payment-proofs/{userId}/{fileName} {
+      allow read: if request.auth != null && (request.auth.uid == userId || isAdmin());
+      allow create: if request.auth != null && request.auth.uid == userId &&
+        fileName.size() >= 1 && fileName.size() <= 120 &&
+        request.resource.size > 0 &&
+        request.resource.size <= 3 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow delete: if isAdmin();
     }
 
     // Imágenes de catálogo (lectura pública, subida/eliminación solo Admin)

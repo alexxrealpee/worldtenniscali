@@ -1,3 +1,4 @@
+import { WhatsAppFloatingButton } from './components/WhatsAppButton';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -39,6 +40,7 @@ import {
   getCustomerProfileFromFirestore,
   saveCustomerProfileToFirestore,
   saveOrderToFirestore,
+  deleteOrderFromFirestore,
   saveProductToFirestore,
   saveReservationToFirestore,
   saveSettingsToFirestore,
@@ -865,7 +867,14 @@ export default function App() {
   // Guarda el pedido en Firestore; si falla, el carrito no se vacía y se avisa al cliente
   const handlePlaceOrder = async (order: Order) => {
     await saveOrderToFirestore(order);
-    setOrders((prev) => [order, ...prev]);
+    // Sin duplicar si la sincronización en vivo ya trajo el pedido
+    setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]);
+  };
+
+  const handleDeleteOrder = async (order: Order) => {
+    await deleteOrderFromFirestore(order);
+    setOrders((prev) => prev.filter((o) => o.id !== order.id));
+    showToast(`Pedido #${order.id} eliminado`);
   };
 
   const handleUpdateOrderStatus = async (orderId: string, status: OrderStatus) => {
@@ -1225,6 +1234,7 @@ export default function App() {
               }}
               onUpdateReservationStatus={handleUpdateReservationStatus}
               onDeleteReservation={handleDeleteReservation}
+              onDeleteOrder={handleDeleteOrder}
               onSaveSettings={handleSaveStoreSettings}
               onResetSettings={() => handleSaveStoreSettings(DEFAULT_STORE_SETTINGS)}
               requestedNav={requestedAdminNav}
@@ -1438,6 +1448,14 @@ export default function App() {
           onSelectNav={handleSelectNav}
           onOpenWishlist={() => setWishlistOpen(true)}
           onOpenBag={() => setBagOpen(true)}
+        />
+      )}
+
+      {/* Botón flotante de WhatsApp (abajo a la derecha) */}
+      {activePage !== 'admin' && (
+        <WhatsAppFloatingButton
+          aboveMobileNav={activePage !== 'detail'}
+          aboveProductBar={activePage === 'detail'}
         />
       )}
 
