@@ -96,6 +96,21 @@ export function CartDrawer({
     }
   }, [customerProfile, isOpen]);
 
+  // Montos que financia Addi (este hook debe ir antes del "if (!isOpen) return null")
+  const addiRequestTotal = isOpen && paymentMethod === 'addi'
+    ? items.reduce((sum, item) => sum + item.sneaker.priceCop * item.quantity, 0)
+    : 0;
+  useEffect(() => {
+    if (addiRequestTotal <= 0) return;
+    let cancelled = false;
+    fetchAddiConfig(addiRequestTotal).then((cfg) => {
+      if (!cancelled && cfg) setAddiRange({ min: cfg.minAmount, max: cfg.maxAmount });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [addiRequestTotal]);
+
   if (!isOpen) return null;
 
   const normalizedPromoCode = promoCode.trim().toUpperCase() || 'CALI10';
@@ -119,17 +134,6 @@ export function CartDrawer({
           : 18000;
 
   const total = discountedSubtotal + baseShipping;
-
-  useEffect(() => {
-    if (paymentMethod !== 'addi' || total <= 0) return;
-    let cancelled = false;
-    fetchAddiConfig(total).then((cfg) => {
-      if (!cancelled && cfg) setAddiRange({ min: cfg.minAmount, max: cfg.maxAmount });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [paymentMethod, total]);
 
   const addiOutOfRange =
     paymentMethod === 'addi' && !!addiRange && (total < addiRange.min || total > addiRange.max);
