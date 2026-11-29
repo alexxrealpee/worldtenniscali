@@ -166,7 +166,15 @@ export default function App() {
   const [wishlistIds, setWishlistIds] = useState<string[]>(() =>
     loadStorage('wtc_wishlist', ['air-street-cali-neon-90', 'vanguard-runner-pro-x'])
   );
-  const [ordersRaw, setOrders] = useState<Order[]>(() => loadStorage('wtc_orders', []));
+  // Los pedidos no se guardan en el navegador: cada sesión solo ve los suyos (datos personales)
+  const [ordersRaw, setOrders] = useState<Order[]>(() => {
+    try {
+      localStorage.removeItem('wtc_orders');
+    } catch {
+      // sin acceso al almacenamiento
+    }
+    return [];
+  });
   // Siempre del más reciente al más antiguo
   const orders = useMemo(() => sortOrdersNewestFirst(ordersRaw), [ordersRaw]);
   // Pedidos del admin: últimos en vivo + páginas antiguas bajo demanda (ahorra lecturas)
@@ -176,9 +184,14 @@ export default function App() {
   const [ordersLoadingMore, setOrdersLoadingMore] = useState(false);
   const [orderStats, setOrderStats] = useState<OrderStats | null>(null);
   const statsTimerRef = useRef<number | null>(null);
-  const [reservations, setReservations] = useState<DropReservation[]>(() =>
-    loadStorage('wtc_rsvps', [])
-  );
+  const [reservations, setReservations] = useState<DropReservation[]>(() => {
+    try {
+      localStorage.removeItem('wtc_rsvps');
+    } catch {
+      // sin acceso al almacenamiento
+    }
+    return [];
+  });
 
   const [bagOpen, setBagOpen] = useState(false);
   const [wishlistOpen, setWishlistOpen] = useState(false);
@@ -396,7 +409,14 @@ export default function App() {
   }, [authReady, firebaseUser, isAdminUser, emailVerifiedState, cloudProductsLoaded, cloudProductIds, products]);
 
   useEffect(() => {
-    if (!authReady || !firebaseUser) return;
+    if (!authReady) return;
+    if (!firebaseUser) {
+      // Sin sesión no se muestra ningún pedido ni reserva
+      setOrders([]);
+      setReservations([]);
+      setOrderStats(null);
+      return;
+    }
 
     if (isAdminUser) {
       knownOrdersRef.current = new Map();
@@ -465,11 +485,13 @@ export default function App() {
     const unsubCustomerOrders = subscribeCustomerOrders(
       firebaseUser.uid,
       (cloudOrders) => {
+        // Solo los pedidos de este cliente (y los suyos recién creados que aún no llegan de la nube)
+        const uid = firebaseUser.uid;
         setOrders((prev) => {
           const byId = new Map<string, Order>();
-          cloudOrders.forEach((o) => byId.set(o.id, o));
+          cloudOrders.filter((o) => o.userId === uid).forEach((o) => byId.set(o.id, o));
           prev.forEach((o) => {
-            if (!byId.has(o.id)) byId.set(o.id, o);
+            if (o.userId === uid && !byId.has(o.id)) byId.set(o.id, o);
           });
           return Array.from(byId.values());
         });
@@ -486,7 +508,7 @@ export default function App() {
           const byId = new Map<string, DropReservation>();
           cloudRes.forEach((r) => byId.set(r.id, r));
           prev.forEach((r) => {
-            if (!byId.has(r.id)) byId.set(r.id, r);
+            if (r.userId === firebaseUser.uid && !byId.has(r.id)) byId.set(r.id, r);
           });
           return Array.from(byId.values());
         });
@@ -534,21 +556,6 @@ export default function App() {
     }
   }, [wishlistIds]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('wtc_orders', JSON.stringify(orders));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [orders]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('wtc_rsvps', JSON.stringify(reservations));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [reservations]);
 
   // Productos tal como se muestran en la tienda (con la promoción general aplicada)
   const storeProducts = useMemo(() => products.map(withStorePromo), [products]);

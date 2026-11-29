@@ -568,7 +568,7 @@ export async function saveMetaIntegration(settings: MetaIntegrationSettings): Pr
   }
 }
 
-export const ORDERS_PAGE_SIZE = 25;
+export const ORDERS_PAGE_SIZE = 5;
 export type OrderCursor = QueryDocumentSnapshot<DocumentData>;
 
 /**

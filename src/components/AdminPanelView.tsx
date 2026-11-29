@@ -270,7 +270,7 @@ export function AdminPanelView({
   const [reloading, setReloading] = useState(false);
 
   // Paginación de la lista de inventario (catálogos de 500+ productos)
-  const PRODUCTS_PAGE_SIZE = 60;
+  const PRODUCTS_PAGE_SIZE = 5;
   const [productVisibleCount, setProductVisibleCount] = useState(PRODUCTS_PAGE_SIZE);
 
   const applyImageToSlot = (url: string, slot = imageSlot) => {
@@ -571,7 +571,8 @@ export function AdminPanelView({
   const inventoryLoadMoreRef = useInfiniteScroll(
     () => setProductVisibleCount((n) => n + PRODUCTS_PAGE_SIZE),
     section === 'productos' && filteredProducts.length > visibleProducts.length,
-    visibleProducts.length
+    visibleProducts.length,
+    '150px'
   );
 
   const filteredOrders = useMemo(() => {
