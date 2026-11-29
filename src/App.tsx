@@ -1,4 +1,6 @@
-import { normalizeAllSizes, normalizeProductSizes } from './utils/sizes';
+import { AddiReturnNotice } from './components/AddiReturnNotice';
+import { initMetaPixel, metaEvents } from './lib/metaPixel';
+import { enableSizesForGender, normalizeAllSizes, normalizeProductSizes } from './utils/sizes';
 import { withStorePromo } from './utils/storePromo';
 import { WhatsAppFloatingButton } from './components/WhatsAppButton';
 /**
@@ -507,6 +509,73 @@ export default function App() {
   // Productos tal como se muestran en la tienda (con la promoción general aplicada)
   const storeProducts = useMemo(() => products.map(withStorePromo), [products]);
 
+  // Regreso desde Addi: worldtenniscali.com/?addi=CS-12345
+  const [addiReturnOrderId, setAddiReturnOrderId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const v = new URLSearchParams(window.location.search).get('addi');
+    return v && /^CS-\d{5}$/.test(v) ? v : null;
+  });
+  const closeAddiReturn = () => {
+    setAddiReturnOrderId(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('addi');
+    window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+  };
+
+  // ---------- Meta Pixel (Facebook / Instagram) ----------
+  useEffect(() => {
+    initMetaPixel();
+  }, []);
+
+  // Vista de página en cada cambio de sección (la primera la envía el Pixel al iniciar)
+  const lastTrackedPageRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (lastTrackedPageRef.current === null) {
+      lastTrackedPageRef.current = activePage;
+      return;
+    }
+    if (lastTrackedPageRef.current !== activePage && activePage !== 'admin') {
+      metaEvents.pageView();
+    }
+    lastTrackedPageRef.current = activePage;
+  }, [activePage]);
+
+  // Búsquedas (cuando el cliente deja de escribir)
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) return;
+    const t = window.setTimeout(() => metaEvents.search(q), 1200);
+    return () => window.clearTimeout(t);
+  }, [searchQuery]);
+
+  // Enlace directo a un producto: worldtenniscali.com/?producto=ID (para anuncios y catálogo de Meta)
+  const deepLinkHandledRef = useRef(false);
+  useEffect(() => {
+    if (deepLinkHandledRef.current || typeof window === 'undefined') return;
+    const wanted = new URLSearchParams(window.location.search).get('producto');
+    if (!wanted) {
+      deepLinkHandledRef.current = true;
+      return;
+    }
+    const found = storeProducts.find((p) => p.id === wanted || p.sku === wanted);
+    if (found) {
+      deepLinkHandledRef.current = true;
+      setPreviousPage('storefront');
+      setSelectedSneaker(found);
+      setActivePage('detail');
+      metaEvents.viewContent(found);
+    }
+  }, [storeProducts]);
+
+  // Mantiene la dirección del navegador con el producto abierto (se puede compartir)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !deepLinkHandledRef.current) return;
+    const url = new URL(window.location.href);
+    if (activePage === 'detail' && selectedSneaker?.id) url.searchParams.set('producto', selectedSneaker.id);
+    else url.searchParams.delete('producto');
+    if (url.href !== window.location.href) window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+  }, [activePage, selectedSneaker]);
+
   const filteredSneakers = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
 
@@ -636,6 +705,10 @@ export default function App() {
   };
 
   const handleToggleWishlist = (sneakerId: string) => {
+    if (!wishlistIds.includes(sneakerId)) {
+      const item = storeProducts.find((p) => p.id === sneakerId);
+      if (item) metaEvents.addToWishlist(item);
+    }
     setWishlistIds((prev) => {
       const exists = prev.includes(sneakerId);
       const next = exists ? prev.filter((id) => id !== sneakerId) : [...prev, sneakerId];
@@ -645,6 +718,7 @@ export default function App() {
   };
 
   const handleAddToBag = (sneaker: Sneaker, size: UsSize, _openDrawer = true) => {
+    metaEvents.addToCart(sneaker);
     setCart((prev) => {
       const existing = prev.find(
         (item) => item.sneaker.id === sneaker.id && item.size === size
@@ -854,6 +928,28 @@ export default function App() {
     }
   };
 
+  /** Actualización masiva: habilita las tallas según la categoría (solo cambia la disponibilidad). */
+  const handleBulkEnableSizesByGender = async (
+    onProgress?: (saved: number, total: number) => void
+  ): Promise<number> => {
+    const demoIds = new Set(SNEAKERS.map((p) => p.id));
+    const changed = products
+      .filter((p) => !demoIds.has(p.id) || cloudProductIds.has(p.id))
+      .map((p) => ({ before: p, after: enableSizesForGender(p) }))
+      .filter(({ before, after }) => {
+        const a = normalizeProductSizes(before).sizes.map((s) => `${s.colSize}:${s.inStock}`).join('|');
+        const b = after.sizes.map((s) => `${s.colSize}:${s.inStock}`).join('|');
+        return a !== b;
+      })
+      .map(({ after }) => after);
+    if (changed.length === 0) {
+      showToast('Las tallas ya estaban actualizadas');
+      return 0;
+    }
+    await handleImportProducts(changed, onProgress, 'con tallas actualizadas');
+    return changed.length;
+  };
+
   const handleAddMissingPageProductsToCloud = async () => {
     const missingFromCloud = SNEAKERS.filter((p) => !cloudProductIds.has(p.id));
     if (missingFromCloud.length === 0) {
@@ -878,6 +974,7 @@ export default function App() {
   // Guarda el pedido en Firestore; si falla, el carrito no se vacía y se avisa al cliente
   const handlePlaceOrder = async (order: Order) => {
     await saveOrderToFirestore(order);
+    metaEvents.purchase(order, (id) => products.find((p) => p.id === id)?.sku || id);
     // Sin duplicar si la sincronización en vivo ya trajo el pedido
     setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]);
   };
@@ -1067,8 +1164,10 @@ export default function App() {
     if (activePage === 'catalog' || activePage === 'storefront') {
       setPreviousPage(activePage);
     }
-    setSelectedSneaker(withStorePromo(sneaker));
+    const shown = withStorePromo(sneaker);
+    setSelectedSneaker(shown);
     setActivePage('detail');
+    metaEvents.viewContent(shown);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1197,6 +1296,7 @@ export default function App() {
               onBulkSaveProducts={(list, onProgress) =>
                 handleImportProducts(list, onProgress, 'optimizados')
               }
+              onBulkEnableSizesByGender={handleBulkEnableSizesByGender}
               onRetryFirestoreSync={async () => {
                 setFirestoreSyncError(null);
                 await firebaseUser.reload().catch(() => {});
@@ -1468,6 +1568,8 @@ export default function App() {
           aboveProductBar={activePage === 'detail'}
         />
       )}
+
+      {addiReturnOrderId && <AddiReturnNotice orderId={addiReturnOrderId} onClose={closeAddiReturn} />}
 
       {/* Cajón Lateral de Favoritos */}
       <WishlistDrawer

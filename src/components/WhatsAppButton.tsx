@@ -1,3 +1,4 @@
+import { metaEvents } from '../lib/metaPixel';
 import { MessageCircle } from 'lucide-react';
 
 /** Número de WhatsApp de la tienda (Colombia, +57). */
@@ -24,6 +25,7 @@ export function WhatsAppFloatingButton({ aboveMobileNav = false, aboveProductBar
       href={whatsAppLink(message)}
       target="_blank"
       rel="noopener noreferrer"
+      onClick={() => metaEvents.contact()}
       aria-label={`Escríbenos por WhatsApp al ${WHATSAPP_DISPLAY}`}
       title={`WhatsApp ${WHATSAPP_DISPLAY}`}
       className={`group fixed right-4 sm:right-6 z-40 inline-flex items-center gap-2 rounded-full bg-[#25D366] text-white shadow-[0_6px_20px_rgba(0,0,0,0.25)] hover:bg-[#1ebe5b] transition-all h-14 w-14 sm:w-auto sm:pl-4 sm:pr-5 justify-center ${

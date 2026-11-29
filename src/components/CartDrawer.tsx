@@ -1,3 +1,5 @@
+import { createAddiApplication, fetchAddiConfig, splitFullName } from '../lib/addi';
+import { metaEvents } from '../lib/metaPixel';
 import { withStorePromo } from '../utils/storePromo';
 import { PaymentInstructions, PaymentProofUploader } from './PaymentProof';
 import { needsPaymentProof } from '../data/payments';
@@ -66,6 +68,10 @@ export function CartDrawer({
 
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Addi (pago en cuotas)
+  const [idNumber, setIdNumber] = useState('');
+  const [addiRange, setAddiRange] = useState<{ min: number; max: number } | null>(null);
+  const [redirectingToAddi, setRedirectingToAddi] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
 
   const handleQuickGoogleCheckout = async () => {
@@ -113,6 +119,20 @@ export function CartDrawer({
           : 18000;
 
   const total = discountedSubtotal + baseShipping;
+
+  useEffect(() => {
+    if (paymentMethod !== 'addi' || total <= 0) return;
+    let cancelled = false;
+    fetchAddiConfig(total).then((cfg) => {
+      if (!cancelled && cfg) setAddiRange({ min: cfg.minAmount, max: cfg.maxAmount });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [paymentMethod, total]);
+
+  const addiOutOfRange =
+    paymentMethod === 'addi' && !!addiRange && (total < addiRange.min || total > addiRange.max);
   const freeProgress = Math.min(
     100,
     Math.round((discountedSubtotal / Math.max(1, freeShippingThresholdCop)) * 100)
@@ -142,6 +162,23 @@ export function CartDrawer({
     if (!googleUserUid) {
       setCheckoutError('Para comprar, regístrate o inicia sesión con Google.');
       return;
+    }
+    const cleanId = idNumber.replace(/\D/g, '');
+    if (paymentMethod === 'addi') {
+      if (cleanId.length < 5 || cleanId.length > 15) {
+        setCheckoutError('Para pagar con Addi escribe tu número de cédula (solo números).');
+        return;
+      }
+      if (phone.replace(/\D/g, '').length < 10) {
+        setCheckoutError('Para pagar con Addi escribe un celular de 10 dígitos.');
+        return;
+      }
+      if (addiOutOfRange && addiRange) {
+        setCheckoutError(
+          `Addi financia compras entre ${formatCOP(addiRange.min)} y ${formatCOP(addiRange.max)}. Elige otro método de pago.`
+        );
+        return;
+      }
     }
 
     const newOrder: Order = {
@@ -178,7 +215,9 @@ export function CartDrawer({
       status:
         paymentMethod === 'contraentrega'
           ? 'Confirmado — Pago Contraentrega'
-          : 'Pendiente — Verificando Pago',
+          : paymentMethod === 'addi'
+            ? 'Pendiente — Esperando aprobación Addi'
+            : 'Pendiente — Verificando Pago',
     };
 
     setSubmitting(true);
@@ -191,6 +230,38 @@ export function CartDrawer({
       setSubmitting(false);
       return;
     }
+    if (paymentMethod === 'addi') {
+      // Se crea la solicitud en Addi y se envía al cliente a terminar su crédito
+      try {
+        const { firstName, lastName } = splitFullName(newOrder.customerName);
+        const redirectUrl = await createAddiApplication({
+          orderId: newOrder.id,
+          items: newOrder.items.map((it) => ({ id: it.id, quantity: it.quantity, size: it.size })),
+          client: {
+            idNumber: cleanId,
+            firstName,
+            lastName,
+            email: newOrder.email,
+            cellphone: newOrder.phone,
+            address: newOrder.address,
+            city: newOrder.city,
+          },
+        });
+        setRedirectingToAddi(true);
+        onClearCart();
+        window.location.href = redirectUrl;
+        return;
+      } catch (err) {
+        setSubmitting(false);
+        setCheckoutError(
+          `Tu pedido #${newOrder.id} quedó registrado, pero no pudimos abrir Addi: ${
+            err instanceof Error ? err.message : 'error desconocido'
+          } Escríbenos por WhatsApp y te ayudamos a terminar la compra.`
+        );
+        return;
+      }
+    }
+
     setSubmitting(false);
     onClearCart();
     setPlacedOrder(newOrder);
@@ -624,11 +695,12 @@ export function CartDrawer({
                 <label className="block text-[11px] font-bold uppercase tracking-[0.08em] mb-1.5">
                   Método de Pago
                 </label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   {[
                     { id: 'transferencia' as const, label: 'Transferencia / Nequi' },
                     { id: 'efecty' as const, label: 'Efecty / Supergiros' },
                     { id: 'contraentrega' as const, label: 'Contraentrega' },
+                    { id: 'addi' as const, label: 'Addi · Paga en cuotas' },
                   ].map((pm) => (
                     <button
                       key={pm.id}
@@ -644,6 +716,39 @@ export function CartDrawer({
                     </button>
                   ))}
                 </div>
+                {paymentMethod === 'addi' && (
+                  <div className="mt-3 rounded-lg border border-[#E5E5E5] bg-[#F5F5F5] p-3 space-y-2.5">
+                    <div className="flex items-center gap-2">
+                      <img src="/payments/addi.svg" alt="Addi" className="h-5 w-auto" />
+                      <span className="text-xs font-semibold text-black">
+                        Paga en cuotas sin tarjeta de crédito
+                      </span>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-[0.08em] mb-1">
+                        Cédula de ciudadanía *
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        value={idNumber}
+                        onChange={(e) => setIdNumber(e.target.value.replace(/[^\d]/g, '').slice(0, 15))}
+                        placeholder="Solo números"
+                        className="w-full h-10 px-3 rounded border-[1.5px] border-black bg-white text-sm focus:outline-2 focus:outline-offset-2 focus:outline-[#00FF00]"
+                      />
+                    </div>
+                    <p className="text-[11px] text-[#5E5E5E] leading-relaxed">
+                      Al confirmar te llevamos a Addi para aprobar tu crédito en minutos con tu cédula y WhatsApp.
+                      Cuando termines, vuelves a la tienda y tu pedido queda confirmado.
+                    </p>
+                    {addiOutOfRange && addiRange && (
+                      <p className="text-[11px] font-semibold text-[#ba1a1a]">
+                        Addi financia compras entre {formatCOP(addiRange.min)} y {formatCOP(addiRange.max)}.
+                      </p>
+                    )}
+                  </div>
+                )}
                 {needsPaymentProof(paymentMethod) && (
                   <div className="mt-3 space-y-2">
                     <PaymentInstructions compact />
@@ -699,6 +804,7 @@ export function CartDrawer({
                 onClick={(e) => {
                   e.preventDefault();
                   setStep('checkout');
+                  metaEvents.initiateCheckout(items, total);
                 }}
                 className="h-12 w-full rounded border-[1.5px] border-black bg-black text-white font-display text-xs font-bold uppercase tracking-[0.08em] hover:bg-[#00FF00] hover:text-black transition-colors cursor-pointer"
               >
@@ -709,14 +815,20 @@ export function CartDrawer({
                 key="place-order"
                 type="submit"
                 form="checkout-form"
-                disabled={submitting || !googleUserUid}
+                disabled={submitting || !googleUserUid || redirectingToAddi}
                 className="h-12 w-full rounded border-[1.5px] border-black bg-[#00FF00] text-black font-display text-xs font-bold uppercase tracking-[0.08em] hover:bg-black hover:text-[#00FF00] transition-colors cursor-pointer disabled:opacity-50"
               >
                 {!googleUserUid
                   ? 'Regístrate con Google para comprar'
-                  : submitting
-                    ? 'Registrando pedido...'
-                    : `Confirmar Pedido — ${formatCOP(total)}`}
+                  : redirectingToAddi
+                    ? 'Abriendo Addi...'
+                    : submitting
+                      ? paymentMethod === 'addi'
+                        ? 'Conectando con Addi...'
+                        : 'Registrando pedido...'
+                      : paymentMethod === 'addi'
+                        ? `Pagar con Addi — ${formatCOP(total)}`
+                        : `Confirmar Pedido — ${formatCOP(total)}`}
               </button>
             )}
           </div>

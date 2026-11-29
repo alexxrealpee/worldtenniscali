@@ -1,0 +1,5 @@
+# Backend de Addi: solo create.php, callback.php y status.php son públicos
+Options -Indexes
+<FilesMatch "^(config|config\.example|lib)\.php$">
+  Require all denied
+</FilesMatch>

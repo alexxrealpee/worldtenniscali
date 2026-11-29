@@ -45,3 +45,29 @@ export function normalizeAllSizes(products: Sneaker[]): Sneaker[] {
   });
   return changed ? out : products;
 }
+
+/** Rango de tallas que se habilita por categoría en la actualización masiva. */
+export const SIZE_RANGE_BY_GENDER: Record<Sneaker['gender'], readonly string[]> = {
+  Mujer: ['36', '37', '38', '39'],
+  Hombre: ['40', '41', '42', '43', '44'],
+  Unisex: ['36', '37', '38', '39', '40', '41', '42', '43', '44'],
+};
+
+/**
+ * Marca como disponibles las tallas del rango de su categoría (Dama 36–39, Hombre 40–44,
+ * Unisex 36–44). Las demás tallas conservan su estado. Solo cambia `sizes`.
+ * Devuelve el mismo objeto si no hay nada que cambiar.
+ */
+export function enableSizesForGender(product: Sneaker): Sneaker {
+  const normalized = normalizeProductSizes(product);
+  const range = SIZE_RANGE_BY_GENDER[normalized.gender] ?? SIZE_RANGE_BY_GENDER.Unisex;
+  let changed = normalized !== product;
+  const sizes = normalized.sizes.map((s) => {
+    if (range.includes(s.colSize) && !s.inStock) {
+      changed = true;
+      return { ...s, inStock: true };
+    }
+    return s;
+  });
+  return changed ? { ...normalized, sizes } : product;
+}

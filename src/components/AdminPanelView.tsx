@@ -1,3 +1,6 @@
+import { ADDI_FINAL_FAIL, AddiStatus, fetchAddiStatus } from '../lib/addi';
+import { enableSizesForGender } from '../utils/sizes';
+import { downloadMetaCatalogCsv } from '../utils/metaCatalog';
 import { defaultSizeCurve } from '../utils/sizes';
 import { PAYMENT_METHOD_LABELS, needsPaymentProof } from '../data/payments';
 import {
@@ -19,6 +22,8 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Download,
+  Ruler,
   RotateCcw,
   Search,
   Settings,
@@ -82,6 +87,8 @@ interface AdminPanelViewProps {
     products: Sneaker[],
     onProgress?: (saved: number, total: number) => void
   ) => Promise<void>;
+  /** Habilita las tallas según la categoría (Dama 36–39, Hombre 40–44, Unisex 36–44). */
+  onBulkEnableSizesByGender?: (onProgress?: (saved: number, total: number) => void) => Promise<number>;
   onRetryFirestoreSync?: () => void;
   onSendVerification: () => void;
   onSyncCatalogToCloud: () => void;
@@ -112,8 +119,21 @@ const LOCAL_PRODUCT_IMAGES: { label: string; src: string }[] = [
   { label: 'Flagship Granada', src: '/src/assets/images/cali_flagship_editorial_1795326726967.jpg' },
 ];
 
+const ADDI_STATUS_LABELS: Record<string, string> = {
+  APPROVED: 'crédito aprobado',
+  PENDING: 'en proceso',
+  CREATED: 'solicitud enviada, esperando al cliente',
+  REJECTED: 'rechazado',
+  DECLINED: 'cliente desistió',
+  ABANDONED: 'abandonado',
+  INTERNAL_ERROR: 'error en Addi',
+  UNKNOWN: 'sin respuesta todavía',
+};
+
 const ORDER_STATUS_OPTIONS: OrderStatus[] = [
   'Pendiente — Verificando Pago',
+  'Pendiente — Esperando aprobación Addi',
+  'Confirmado — Pago Addi aprobado',
   'Confirmado — Preparando Despacho',
   'Confirmado — Pago Contraentrega',
   'Empacando en Bodega',
@@ -191,6 +211,7 @@ export function AdminPanelView({
   onAddMissingPageProductsToCloud,
   onImportProducts,
   onBulkSaveProducts,
+  onBulkEnableSizesByGender,
   onReloadAllProducts,
   onRetryFirestoreSync,
   onSendVerification,
@@ -253,6 +274,63 @@ export function AdminPanelView({
   // Modal de venta manual POS
   const [posModalOpen, setPosModalOpen] = useState(false);
   const [orderToDelete, setOrderToDelete] = useState<Order | null>(null);
+
+  // Estado de los pagos con Addi (se consulta al servidor y se confirma el pedido si fue aprobado)
+  const [addiStatuses, setAddiStatuses] = useState<Record<string, AddiStatus>>({});
+  useEffect(() => {
+    const pendingAddi = orders.filter(
+      (o) => o.paymentMethod === 'addi' && !['Cancelado', 'Entregado'].includes(String(o.status))
+    );
+    if (pendingAddi.length === 0) return;
+    let cancelled = false;
+    const check = async () => {
+      for (const o of pendingAddi.slice(0, 30)) {
+        const st = await fetchAddiStatus(o.id);
+        if (cancelled) return;
+        setAddiStatuses((prev) => (prev[o.id] === st ? prev : { ...prev, [o.id]: st }));
+        if (st === 'APPROVED' && o.status === 'Pendiente — Esperando aprobación Addi') {
+          onUpdateOrderStatus(o.id, 'Confirmado — Pago Addi aprobado');
+        }
+      }
+    };
+    check();
+    const t = window.setInterval(check, 60000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orders]);
+  const [sizesBulkOpen, setSizesBulkOpen] = useState(false);
+  const [sizesBulkState, setSizesBulkState] = useState<
+    { phase: 'idle' } | { phase: 'running'; saved: number; total: number } | { phase: 'done'; count: number } | { phase: 'error'; message: string }
+  >({ phase: 'idle' });
+
+  const sizesBulkPreview = useMemo(() => {
+    const counts = { Mujer: 0, Hombre: 0, Unisex: 0 } as Record<Sneaker['gender'], number>;
+    let changes = 0;
+    products.forEach((p) => {
+      counts[p.gender] = (counts[p.gender] ?? 0) + 1;
+      if (enableSizesForGender(p) !== p) changes += 1;
+    });
+    return { counts, changes };
+  }, [products]);
+
+  const runSizesBulk = async () => {
+    if (!onBulkEnableSizesByGender) return;
+    setSizesBulkState({ phase: 'running', saved: 0, total: sizesBulkPreview.changes });
+    try {
+      const count = await onBulkEnableSizesByGender((saved, total) =>
+        setSizesBulkState({ phase: 'running', saved, total })
+      );
+      setSizesBulkState({ phase: 'done', count });
+    } catch (err) {
+      setSizesBulkState({
+        phase: 'error',
+        message: err instanceof Error && err.message ? err.message : 'No se pudo guardar en Firebase.',
+      });
+    }
+  };
   const [deletingOrder, setDeletingOrder] = useState(false);
   const [deleteOrderError, setDeleteOrderError] = useState<string | null>(null);
 
@@ -1160,6 +1238,29 @@ export function AdminPanelView({
                         <span>Releer todo</span>
                       </button>
                     ))}
+                  {onBulkEnableSizesByGender && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSizesBulkState({ phase: 'idle' });
+                        setSizesBulkOpen(true);
+                      }}
+                      title="Habilita las tallas según la categoría: Dama 36–39, Hombre 40–44, Unisex 36–44"
+                      className="h-10 px-3 rounded-lg border border-black bg-white text-black hover:bg-[#00FF00] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Ruler className="w-3.5 h-3.5" />
+                      <span>Tallas por categoría</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => downloadMetaCatalogCsv(products)}
+                    title="Descarga el catálogo para Meta Commerce Manager (Facebook e Instagram Shopping)"
+                    className="h-10 px-3 rounded-lg border border-[#E5E5E5] bg-white text-[#5E5E5E] hover:border-black hover:text-black text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Catálogo Meta</span>
+                  </button>
                   {onBulkSaveProducts && (
                     <button
                       type="button"
@@ -1570,6 +1671,19 @@ export function AdminPanelView({
                             Sin comprobante de pago todavía
                           </div>
                         ) : null}
+                        {order.paymentMethod === 'addi' && addiStatuses[order.id] && (
+                          <div
+                            className={`text-[11px] font-semibold ${
+                              addiStatuses[order.id] === 'APPROVED'
+                                ? 'text-[#026e00]'
+                                : ADDI_FINAL_FAIL.includes(addiStatuses[order.id])
+                                  ? 'text-[#ba1a1a]'
+                                  : 'text-[#b45309]'
+                            }`}
+                          >
+                            Addi: {ADDI_STATUS_LABELS[addiStatuses[order.id]] ?? addiStatuses[order.id]}
+                          </div>
+                        )}
 
                         <div className="text-xs text-black font-medium">
                           {order.items
@@ -2601,6 +2715,85 @@ export function AdminPanelView({
       )}
 
       {/* ==================== MODAL VENTA POS GRANADA ==================== */}
+      {sizesBulkOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Actualizar tallas por categoría"
+          onClick={() => sizesBulkState.phase !== 'running' && setSizesBulkOpen(false)}
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-xl border-[1.5px] border-black p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div>
+              <h3 className="font-display text-base font-bold uppercase text-black">Actualizar tallas por categoría</h3>
+              <p className="text-xs text-[#5E5E5E] mt-1.5 leading-relaxed">
+                Se marcarán como <strong>disponibles</strong> las tallas de cada categoría. Las demás tallas, los
+                precios, fotos y textos no se modifican.
+              </p>
+            </div>
+            <table className="w-full text-xs">
+              <tbody className="divide-y divide-[#E5E5E5]">
+                <tr><td className="py-2 font-semibold">Dama</td><td className="py-2 font-mono">EUR 36 – 39</td><td className="py-2 text-right font-mono tabular-nums">{sizesBulkPreview.counts.Mujer} modelos</td></tr>
+                <tr><td className="py-2 font-semibold">Hombre</td><td className="py-2 font-mono">EUR 40 – 44</td><td className="py-2 text-right font-mono tabular-nums">{sizesBulkPreview.counts.Hombre} modelos</td></tr>
+                <tr><td className="py-2 font-semibold">Unisex</td><td className="py-2 font-mono">EUR 36 – 44</td><td className="py-2 text-right font-mono tabular-nums">{sizesBulkPreview.counts.Unisex} modelos</td></tr>
+              </tbody>
+            </table>
+            <p className="text-xs font-semibold text-black">
+              {sizesBulkPreview.changes} {sizesBulkPreview.changes === 1 ? 'producto cambia' : 'productos cambian'}; los
+              que ya tienen su rango completo no se vuelven a guardar.
+            </p>
+
+            {sizesBulkState.phase === 'running' && (
+              <div className="space-y-1.5">
+                <div className="h-2 rounded-full bg-[#E5E5E5] overflow-hidden">
+                  <div
+                    className="h-full bg-[#00FF00] transition-all"
+                    style={{ width: `${sizesBulkState.total ? Math.round((sizesBulkState.saved / sizesBulkState.total) * 100) : 0}%` }}
+                  />
+                </div>
+                <p className="text-[11px] text-[#5E5E5E] font-mono tabular-nums">
+                  Guardando {sizesBulkState.saved} / {sizesBulkState.total}…
+                </p>
+              </div>
+            )}
+            {sizesBulkState.phase === 'done' && (
+              <p className="text-xs text-[#026e00] bg-[#00FF00]/15 border border-[#026e00] rounded p-2">
+                Listo: {sizesBulkState.count} productos actualizados en Firebase.
+              </p>
+            )}
+            {sizesBulkState.phase === 'error' && (
+              <p className="text-xs text-[#ba1a1a] bg-[#ba1a1a]/10 border border-[#ba1a1a] rounded p-2">
+                {sizesBulkState.message}
+              </p>
+            )}
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={sizesBulkState.phase === 'running'}
+                onClick={() => setSizesBulkOpen(false)}
+                className="flex-1 h-10 rounded-lg border border-black bg-white text-black font-display text-xs font-bold uppercase cursor-pointer disabled:opacity-50"
+              >
+                {sizesBulkState.phase === 'done' ? 'Cerrar' : 'Cancelar'}
+              </button>
+              {sizesBulkState.phase !== 'done' && (
+                <button
+                  type="button"
+                  disabled={sizesBulkState.phase === 'running' || sizesBulkPreview.changes === 0}
+                  onClick={runSizesBulk}
+                  className="flex-1 h-10 rounded-lg border border-black bg-[#00FF00] text-black font-display text-xs font-bold uppercase cursor-pointer disabled:opacity-50"
+                >
+                  {sizesBulkState.phase === 'running' ? 'Actualizando…' : 'Actualizar tallas'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {orderToDelete && (
         <div
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"

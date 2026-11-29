@@ -1,3 +1,4 @@
+import { ADDI_ALLY_SLUG, loadAddiWidgetScript } from '../lib/addi';
 import { SizeGuideModal, SizeGuideTables, defaultSizeGuideTab } from './SizeGuide';
 import {
   ArrowLeft,
@@ -20,7 +21,7 @@ import {
   Zap,
   ZoomIn,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { getProductImages, getProductThumb } from '../utils/productImages';
 import { colorLabelOf } from '../utils/colorVariants';
 import { Sneaker, UsSize } from '../types/store';
@@ -59,6 +60,16 @@ export function ProductDetailView({
   onOpenOrders,
 }: ProductDetailViewProps) {
   const firstAvailable = sneaker.sizes.find((s) => s.inStock)?.size ?? DEFAULT_SIZE_KEY;
+  const [addiWidgetReady, setAddiWidgetReady] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    loadAddiWidgetScript().then(() => {
+      if (alive && typeof customElements !== 'undefined' && customElements.get('addi-widget')) setAddiWidgetReady(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [selectedSize, setSelectedSize] = useState<UsSize>(firstAvailable);
   // Colores reales: este producto y el mismo modelo en otros colores
   const variants = colorVariants && colorVariants.length > 0 ? colorVariants : [sneaker];
@@ -334,14 +345,19 @@ export function ProductDetailView({
                 </span>
               </div>
 
-              {/* Cuotas Addi / Sistecredito */}
-              <div className="flex items-start gap-2.5 text-xs text-[#333333]">
-                <span className="h-6 w-6 rounded bg-[#00FF00] border border-black flex items-center justify-center shrink-0 mt-0.5">
-                  <CreditCard className="w-3.5 h-3.5 text-black" />
-                </span>
-                <p>
-                  O paga en <strong className="text-black">3 cuotas de {formatCOPNumber(installmentCop)} sin interés</strong> con Addi o Sistecredito.
-                </p>
+              {/* Cuotas con Addi (widget oficial) */}
+              <div className="min-h-[24px]">
+                <addi-widget key={sneaker.id} price={String(Math.round(sneaker.priceCop))} ally-slug={ADDI_ALLY_SLUG} />
+                {!addiWidgetReady && (
+                  <div className="flex items-start gap-2.5 text-xs text-[#333333]">
+                    <span className="h-6 w-6 rounded bg-[#00FF00] border border-black flex items-center justify-center shrink-0 mt-0.5">
+                      <CreditCard className="w-3.5 h-3.5 text-black" />
+                    </span>
+                    <p>
+                      O paga en <strong className="text-black">3 cuotas de {formatCOPNumber(installmentCop)}</strong> con Addi.
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* Despacho Inmediato */}

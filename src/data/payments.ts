@@ -41,6 +41,7 @@ export const PAYMENT_METHOD_LABELS: Record<string, string> = {
   transferencia: 'Transferencia / Nequi',
   efecty: 'Efecty / Supergiros',
   contraentrega: 'Contraentrega',
+  addi: 'Addi (cuotas)',
   'nequi-pse': 'Nequi / PSE',
   card: 'Tarjeta',
 };

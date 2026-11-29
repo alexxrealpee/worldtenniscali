@@ -51,10 +51,12 @@ export interface CartItem {
 
 export type DeliveryMethod = 'cali-same-day' | 'national-express' | 'granada-pickup';
 
-export type PaymentMethod = 'transferencia' | 'efecty' | 'contraentrega' | 'nequi-pse' | 'card';
+export type PaymentMethod = 'transferencia' | 'efecty' | 'contraentrega' | 'addi' | 'nequi-pse' | 'card';
 
 export type OrderStatus =
   | 'Pendiente — Verificando Pago'
+  | 'Pendiente — Esperando aprobación Addi'
+  | 'Confirmado — Pago Addi aprobado'
   | 'Confirmado — Preparando Despacho'
   | 'Confirmado — Pago Contraentrega'
   | 'Empacando en Bodega'

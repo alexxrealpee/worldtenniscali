@@ -93,7 +93,7 @@ service cloud.firestore {
         data.city is string && data.city.size() >= 1 && data.city.size() <= 80 &&
         data.address is string && data.address.size() >= 1 && data.address.size() <= 240 &&
         data.deliveryMethod in ['cali-same-day', 'national-express', 'granada-pickup'] &&
-        data.paymentMethod in ['transferencia', 'efecty', 'contraentrega', 'nequi-pse', 'card'] &&
+        data.paymentMethod in ['transferencia', 'efecty', 'contraentrega', 'addi', 'nequi-pse', 'card'] &&
         (!('paymentProofUrl' in data) || (data.paymentProofUrl is string && data.paymentProofUrl.size() <= 1000 &&
           data.paymentProofUrl.matches('^https://firebasestorage[.]googleapis[.]com/.*'))) &&
         (!('paymentProofAt' in data) || (data.paymentProofAt is string && data.paymentProofAt.size() <= 64)) &&
