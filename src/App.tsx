@@ -75,6 +75,8 @@ import {
 } from './lib/firebase';
 import { parseOrderDate, sortOrdersNewestFirst } from './utils/orderTime';
 import { PRODUCT_LIMIT, PRODUCT_LIMIT_MESSAGE } from './config/limits';
+import { readAdminRoute } from './utils/adminRoute';
+import { isCatalogNav, readSiteRoute } from './utils/siteRoute';
 import {
   CartItem,
   CustomerProfile,
@@ -119,19 +121,38 @@ function loadStorage<T>(key: string, fallback: T): T {
 
 function isAdminUrl(): boolean {
   if (typeof window === 'undefined') return false;
-  return (
-    window.location.hash === '#admin' ||
-    window.location.pathname === '/admin'
-  );
+  return window.location.hash.startsWith('#admin') || window.location.pathname === '/admin';
+}
+
+/** "Mis pedidos" también se conserva al actualizar la página. */
+function isOrdersUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.location.hash === '#pedidos';
 }
 
 export default function App() {
+  // Página inicial según la dirección (al actualizar se queda en la misma sección)
+  const initialSiteRoute = useMemo(() => readSiteRoute(), []);
   const [activePage, setActivePage] = useState<ActivePage>(() =>
-    isAdminUrl() ? 'admin' : 'storefront'
+    isAdminUrl()
+      ? 'admin'
+      : isOrdersUrl()
+        ? 'orders'
+        : initialSiteRoute.page === 'catalogo' || initialSiteRoute.page === 'marca'
+          ? 'catalog'
+          : 'storefront'
   );
   const [previousPage, setPreviousPage] = useState<'storefront' | 'catalog'>('storefront');
   const [activeNav, setActiveNav] = useState<NavHighlight>(() =>
-    isAdminUrl() ? 'admin' : 'inicio'
+    isAdminUrl()
+      ? 'admin'
+      : isOrdersUrl()
+        ? 'pedidos'
+        : initialSiteRoute.page === 'catalogo'
+          ? initialSiteRoute.nav
+          : initialSiteRoute.page === 'marca'
+            ? 'colecciones'
+            : 'inicio'
   );
   const [selectedSneaker, setSelectedSneaker] = useState<Sneaker>(HERO_SNEAKER);
 
@@ -160,7 +181,9 @@ export default function App() {
   const [offersOnly, setOffersOnly] = useState(false);
   const [sortOption, setSortOption] = useState<SortOption>('featured');
   const [searchQuery, setSearchQuery] = useState('');
-  const [brandFilter, setBrandFilter] = useState<BrandEntry | null>(null);
+  const [brandFilter, setBrandFilter] = useState<BrandEntry | null>(() =>
+    initialSiteRoute.page === 'marca' ? initialSiteRoute.brand : null
+  );
 
   const [cart, setCart] = useState<CartItem[]>(() => loadStorage('wtc_cart', []));
   const [wishlistIds, setWishlistIds] = useState<string[]>(() =>
@@ -184,6 +207,9 @@ export default function App() {
   const [ordersLoadingMore, setOrdersLoadingMore] = useState(false);
   const [orderStats, setOrderStats] = useState<OrderStats | null>(null);
   const statsTimerRef = useRef<number | null>(null);
+  const backfillDoneRef = useRef(false);
+  // Sección abierta del panel (para leer de Firebase solo lo que se ve)
+  const [adminSection, setAdminSection] = useState<AdminSection>(() => readAdminRoute()?.section ?? 'resumen');
   const [reservations, setReservations] = useState<DropReservation[]>(() => {
     try {
       localStorage.removeItem('wtc_rsvps');
@@ -408,80 +434,99 @@ export default function App() {
       });
   }, [authReady, firebaseUser, isAdminUser, emailVerifiedState, cloudProductsLoaded, cloudProductIds, products]);
 
+  // Lecturas por sección: cada página lee de Firebase solo lo que muestra, cuando se abre
+  const needAdminOrders =
+    isAdminUser &&
+    ((activePage === 'admin' && (adminSection === 'resumen' || adminSection === 'pedidos')) || activePage === 'orders');
+  const needAdminReservations =
+    isAdminUser && activePage === 'admin' && adminSection === 'reservas';
+  const needCustomerData = !isAdminUser && activePage === 'orders';
+
   useEffect(() => {
-    if (!authReady) return;
-    if (!firebaseUser) {
-      // Sin sesión no se muestra ningún pedido ni reserva
-      setOrders([]);
-      setReservations([]);
-      setOrderStats(null);
-      return;
-    }
+    if (!authReady || firebaseUser) return;
+    // Sin sesión no se muestra ningún pedido ni reserva
+    setOrders([]);
+    setReservations([]);
+    setOrderStats(null);
+  }, [authReady, firebaseUser]);
 
-    if (isAdminUser) {
-      knownOrdersRef.current = new Map();
-      ordersCursorRef.current = null;
-      let firstSnapshot = true;
-      // Completa una sola vez la marca de tiempo de pedidos antiguos (si falta)
+  // Admin: pedidos (Resumen, Pedidos)
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !needAdminOrders) return;
+    knownOrdersRef.current = new Map();
+    ordersCursorRef.current = null;
+    let firstSnapshot = true;
+    // Completa una sola vez por sesión la marca de tiempo de pedidos antiguos (si falta)
+    if (!backfillDoneRef.current) {
+      backfillDoneRef.current = true;
       void backfillOrderTimestamps(parseOrderDate)
-        .then((fixed) => {
-          if (fixed > 0) {
-            // Los pedidos antiguos ya tienen marca: se paginan desde el principio
-            ordersCursorRef.current = null;
-            setOrdersHasMore(true);
-          }
-        })
-        .catch(() => {});
-      const unsubOrders = subscribeOrders(
-        (cloudOrders, info) => {
-          const known = knownOrdersRef.current;
-          info.removedIds.forEach((id) => known.delete(id));
-          cloudOrders.forEach((o) => known.set(o.id, o));
-          if (firstSnapshot) {
-            firstSnapshot = false;
-            ordersCursorRef.current = info.cursor;
-            setOrdersHasMore(info.full);
-          }
-          setOrders(Array.from(known.values()));
-          setFirestoreSyncError(null);
-          if (statsTimerRef.current) window.clearTimeout(statsTimerRef.current);
-          statsTimerRef.current = window.setTimeout(() => {
-            fetchOrderStats().then(setOrderStats).catch(() => {});
-          }, 1500);
-        },
-        (err) => {
-          const msg = err instanceof Error ? err.message : String(err);
-          const isPerm = msg.includes('permission') || msg.includes('Missing or insufficient');
-          if (isPerm && !emailVerifiedState) {
-            setFirestoreSyncError(
-              'Verifica tu correo o inicia sesión con Google para activar los permisos de administrador en Firestore'
-            );
-          } else {
-            setFirestoreSyncError(
-              isPerm
-                ? 'Permisos de Firestore pendientes para lectura de pedidos'
-                : msg
-            );
-          }
+      .then((fixed) => {
+        if (fixed > 0) {
+          // Los pedidos antiguos ya tienen marca: se paginan desde el principio
+          ordersCursorRef.current = null;
+          setOrdersHasMore(true);
         }
-      );
-
-      const unsubReservations = subscribeReservations(
-        (cloudReservations) => {
-          setReservations(cloudReservations);
-        },
-        () => {
-          // Error capturado en el estado de sincronización
-        }
-      );
-
-      return () => {
-        unsubOrders();
-        unsubReservations();
-        if (statsTimerRef.current) window.clearTimeout(statsTimerRef.current);
-      };
+      })
+      .catch(() => {});
     }
+    const unsubOrders = subscribeOrders(
+      (cloudOrders, info) => {
+        const known = knownOrdersRef.current;
+        info.removedIds.forEach((id) => known.delete(id));
+        cloudOrders.forEach((o) => known.set(o.id, o));
+        if (firstSnapshot) {
+          firstSnapshot = false;
+          ordersCursorRef.current = info.cursor;
+          setOrdersHasMore(info.full);
+        }
+        setOrders(Array.from(known.values()));
+        setFirestoreSyncError(null);
+        if (statsTimerRef.current) window.clearTimeout(statsTimerRef.current);
+        statsTimerRef.current = window.setTimeout(() => {
+          fetchOrderStats().then(setOrderStats).catch(() => {});
+        }, 1500);
+      },
+      (err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        const isPerm = msg.includes('permission') || msg.includes('Missing or insufficient');
+        if (isPerm && !emailVerifiedState) {
+          setFirestoreSyncError(
+            'Verifica tu correo o inicia sesión con Google para activar los permisos de administrador en Firestore'
+          );
+        } else {
+          setFirestoreSyncError(
+            isPerm
+              ? 'Permisos de Firestore pendientes para lectura de pedidos'
+              : msg
+          );
+        }
+      }
+    );
 
+    return () => {
+      unsubOrders();
+      if (statsTimerRef.current) window.clearTimeout(statsTimerRef.current);
+    };
+  }, [authReady, firebaseUser, needAdminOrders, emailVerifiedState, syncNonce]);
+
+  // Admin: reservas (solo en la sección Reservas)
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !needAdminReservations) return;
+      const unsubReservations = subscribeReservations(
+      (cloudReservations) => {
+        setReservations(cloudReservations);
+      },
+      () => {
+        // Error capturado en el estado de sincronización
+      }
+    );
+
+    return () => unsubReservations();
+  }, [authReady, firebaseUser, needAdminReservations, syncNonce]);
+
+  // Cliente: sus pedidos y reservas, solo al abrir "Mis pedidos"
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !needCustomerData) return;
     const unsubCustomerOrders = subscribeCustomerOrders(
       firebaseUser.uid,
       (cloudOrders) => {
@@ -522,7 +567,7 @@ export default function App() {
       unsubCustomerOrders();
       unsubCustomerReservations();
     };
-  }, [authReady, firebaseUser, isAdminUser, emailVerifiedState, syncNonce]);
+  }, [authReady, firebaseUser, needCustomerData, syncNonce]);
 
   useEffect(() => {
     try {
@@ -628,14 +673,42 @@ export default function App() {
     }
   }, [storeProducts]);
 
-  // Mantiene la dirección del navegador con el producto abierto (se puede compartir)
+
+
+  // Dirección de cada sección: al actualizar (F5) se abre la misma página; atrás/adelante del navegador funcionan
+  const firstUrlSyncRef = useRef(true);
+  const popNavigationRef = useRef(false);
   useEffect(() => {
-    if (typeof window === 'undefined' || !deepLinkHandledRef.current) return;
-    const url = new URL(window.location.href);
-    if (activePage === 'detail' && selectedSneaker?.id) url.searchParams.set('producto', selectedSneaker.id);
-    else url.searchParams.delete('producto');
-    if (url.href !== window.location.href) window.history.replaceState(null, '', url.pathname + url.search + url.hash);
-  }, [activePage, selectedSneaker]);
+    if (typeof window === 'undefined') return;
+    const { pathname, search, hash } = window.location;
+    const params = new URLSearchParams(search);
+    // En la primera carga el producto del enlace aún se está abriendo: no se quita de la dirección
+    if (activePage === 'detail' && selectedSneaker?.id) params.set('producto', selectedSneaker.id);
+    else if (deepLinkHandledRef.current && !firstUrlSyncRef.current) params.delete('producto');
+
+    let nextHash = '';
+    if (activePage === 'admin') nextHash = hash.startsWith('#admin') ? hash : '#admin';
+    else if (activePage === 'orders') nextHash = '#pedidos';
+    else if (activePage === 'catalog')
+      nextHash = brandFilter
+        ? `#marca/${encodeURIComponent(brandFilter.slug)}`
+        : `#${isCatalogNav(activeNav) ? activeNav : 'colecciones'}`;
+    else if (activePage === 'detail' && !deepLinkHandledRef.current) nextHash = hash;
+
+    const qs = params.toString();
+    const nextPath = pathname === '/admin' && activePage !== 'admin' ? '/' : pathname;
+    const next = nextPath + (qs ? `?${qs}` : '') + nextHash;
+    const current = pathname + search + hash;
+    const first = firstUrlSyncRef.current;
+    firstUrlSyncRef.current = false;
+    const fromPop = popNavigationRef.current;
+    popNavigationRef.current = false;
+    if (next === current) return;
+    // Cambios de sección quedan en el historial (botón atrás); el primero solo corrige la dirección
+    const sameSection = current.split('#')[0] === next.split('#')[0] && hash.startsWith('#admin') && nextHash.startsWith('#admin');
+    if (first || sameSection || fromPop) window.history.replaceState(null, '', next);
+    else window.history.pushState(null, '', next);
+  }, [activePage, selectedSneaker, activeNav, brandFilter]);
 
   const filteredSneakers = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -1186,7 +1259,7 @@ export default function App() {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
-    if (typeof window !== 'undefined' && (window.location.hash === '#admin' || window.location.pathname === '/admin')) {
+    if (typeof window !== 'undefined' && (window.location.hash.startsWith('#admin') || window.location.pathname === '/admin')) {
       window.history.replaceState(null, '', window.location.pathname === '/admin' ? '/' : window.location.pathname + window.location.search);
     }
     if (nav === 'pedidos') {
@@ -1275,6 +1348,58 @@ export default function App() {
     metaEvents.viewContent(shown);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  // Abre la sección que indica la dirección (al cargar la página y con atrás/adelante del navegador)
+  const storeProductsRef = useRef(storeProducts);
+  storeProductsRef.current = storeProducts;
+  const applySiteRoute = (fromPop: boolean) => {
+    const route = readSiteRoute();
+    popNavigationRef.current = fromPop;
+    if (route.page === 'producto') {
+      const found = storeProductsRef.current.find((p) => p.id === route.productId || p.sku === route.productId);
+      if (found) {
+        setSelectedSneaker(withStorePromo(found));
+        setActivePage('detail');
+      }
+      return;
+    }
+    if (route.page === 'admin') {
+      setActiveNav('admin');
+      setActivePage('admin');
+      const adminRoute = readAdminRoute();
+      if (fromPop && adminRoute) setRequestedAdminNav({ section: adminRoute.section, nonce: Date.now() });
+      return;
+    }
+    if (route.page === 'pedidos') {
+      setActiveNav('pedidos');
+      setActivePage('orders');
+      return;
+    }
+    if (route.page === 'catalogo') {
+      handleSelectNav(route.nav);
+      return;
+    }
+    if (route.page === 'marca') {
+      handleShopBrand(route.brand);
+      return;
+    }
+    if (fromPop) {
+      setActivePage('storefront');
+      setActiveNav('inicio');
+      setBrandFilter(null);
+    }
+  };
+  const applySiteRouteRef = useRef(applySiteRoute);
+  applySiteRouteRef.current = applySiteRoute;
+
+  useEffect(() => {
+    // Catálogo o marca al entrar: aplica sus filtros
+    const first = readSiteRoute();
+    if (first.page === 'catalogo' || first.page === 'marca') applySiteRouteRef.current(false);
+    const onPop = () => applySiteRouteRef.current(true);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   const relatedSneakers = useMemo(
     () => storeProducts.filter((s) => s.id !== selectedSneaker.id).slice(0, 3),
@@ -1458,6 +1583,7 @@ export default function App() {
               onSaveSettings={handleSaveStoreSettings}
               onResetSettings={() => handleSaveStoreSettings(DEFAULT_STORE_SETTINGS)}
               requestedNav={requestedAdminNav}
+              onSectionChange={setAdminSection}
               onInspectProduct={handleSelectSneaker}
               onBackToStore={() => handleSelectNav('inicio')}
             />

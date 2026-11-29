@@ -52,9 +52,6 @@ export function CartDrawer({
   onCustomerRegistered,
 }: CartDrawerProps) {
   const [step, setStep] = useState<DrawerStep>('bag');
-  const [promoInput, setPromoInput] = useState('');
-  const [promoApplied, setPromoApplied] = useState(false);
-  const [promoError, setPromoError] = useState('');
 
   // Datos de envío y pago
   const [customerName, setCustomerName] = useState('');
@@ -113,15 +110,12 @@ export function CartDrawer({
 
   if (!isOpen) return null;
 
-  const normalizedPromoCode = promoCode.trim().toUpperCase() || 'CALI10';
-
   const subtotal = items.reduce(
     (sum, item) => sum + item.sneaker.priceCop * item.quantity,
     0
   );
-  const discount = promoApplied
-    ? Math.round(subtotal * (promoDiscountPercent / 100))
-    : 0;
+  // Sin códigos promocionales: todos pagan el precio publicado en la tienda
+  const discount = 0;
   const discountedSubtotal = subtotal - discount;
 
   const baseShipping =
@@ -142,19 +136,6 @@ export function CartDrawer({
     Math.round((discountedSubtotal / Math.max(1, freeShippingThresholdCop)) * 100)
   );
   const remainingForFree = Math.max(0, freeShippingThresholdCop - discountedSubtotal);
-
-  const handleApplyPromo = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (promoInput.trim().toUpperCase() === normalizedPromoCode) {
-      setPromoApplied(true);
-      setPromoError('');
-    } else {
-      setPromoApplied(false);
-      setPromoError(
-        `Código inválido. Usa ${normalizedPromoCode} para ${promoDiscountPercent}% de descuento.`
-      );
-    }
-  };
 
   const handleCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -528,35 +509,6 @@ export function CartDrawer({
                 ))}
               </div>
 
-              {/* Código Promocional */}
-              <form onSubmit={handleApplyPromo} className="pt-2">
-                <label className="block text-[11px] font-bold uppercase tracking-[0.08em] text-[#707070] mb-1.5">
-                  Código Promocional (Usa: {normalizedPromoCode})
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={promoInput}
-                    onChange={(e) => setPromoInput(e.target.value)}
-                    placeholder={normalizedPromoCode}
-                    className="flex-1 h-10 px-3 rounded border-[1.5px] border-black text-xs font-mono uppercase focus:outline-2 focus:outline-offset-2 focus:outline-[#00FF00]"
-                  />
-                  <button
-                    type="submit"
-                    className="h-10 px-4 rounded border-[1.5px] border-black bg-white text-black font-display text-xs font-bold uppercase hover:bg-[#00FF00] cursor-pointer"
-                  >
-                    Aplicar
-                  </button>
-                </div>
-                {promoApplied && (
-                  <p className="text-[11px] font-bold text-black mt-1.5 bg-[#00FF00] inline-block px-2 py-0.5 rounded">
-                    {promoDiscountPercent}% de descuento {normalizedPromoCode} aplicado
-                  </p>
-                )}
-                {promoError && (
-                  <p className="text-[11px] text-[#ba1a1a] mt-1">{promoError}</p>
-                )}
-              </form>
             </div>
           ) : (
             /* Formulario de Pago y Envío */
@@ -784,7 +736,7 @@ export function CartDrawer({
               </div>
               {discount > 0 && (
                 <div className="flex justify-between text-black font-semibold">
-                  <span>Descuento ({normalizedPromoCode})</span>
+                  <span>Descuento</span>
                   <span className="font-mono tabular-nums">-{formatCOP(discount)}</span>
                 </div>
               )}

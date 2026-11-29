@@ -1,6 +1,7 @@
 import { OrderShippingDialog } from './OrderShippingDialog';
 import { MetaIntegrationPanel } from './MetaIntegrationPanel';
 import { PRODUCT_LIMIT, PRODUCT_LIMIT_MESSAGE } from '../config/limits';
+import { INVENTORY_PAGE_SIZES, readAdminRoute, writeAdminRoute } from '../utils/adminRoute';
 import { ADDI_FINAL_FAIL, AddiStatus, fetchAddiStatus } from '../lib/addi';
 import { enableSizesForGender } from '../utils/sizes';
 import { downloadMetaCatalogCsv } from '../utils/metaCatalog';
@@ -36,7 +37,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import firestoreRulesText from '../../firestore.rules?raw';
 import storageRulesText from '../../storage.rules?raw';
 import {
@@ -65,7 +66,6 @@ import {
 } from '../types/store';
 import { formatCOP, formatCOPNumber, SIZE_CONVERSION } from '../utils/formatters';
 import { getProductImages, MAX_PRODUCT_IMAGES, setProductImageSlot, getProductThumb } from '../utils/productImages';
-import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
 import { ImageOptimizerDialog } from './ImageOptimizerDialog';
 import { ProductImportDialog } from './ProductImportDialog';
 import { ResilientImage } from './ResilientImage';
@@ -117,6 +117,8 @@ interface AdminPanelViewProps {
   onSaveSettings: (settings: StoreSettings) => void;
   onResetSettings: () => void;
   requestedNav?: { section: AdminSection; openNewProduct?: boolean; nonce: number } | null;
+  /** Avisa qué sección está abierta (para cargar de Firebase solo lo necesario). */
+  onSectionChange?: (section: AdminSection) => void;
   onInspectProduct: (sneaker: Sneaker) => void;
   onBackToStore: () => void;
 }
@@ -246,10 +248,15 @@ export function AdminPanelView({
   onSaveSettings,
   onResetSettings,
   requestedNav = null,
+  onSectionChange,
   onInspectProduct,
   onBackToStore,
 }: AdminPanelViewProps) {
-  const [section, setSection] = useState<AdminSection>(requestedNav?.section ?? 'resumen');
+  // Sección y página salen de la dirección, así al actualizar no se pierde dónde estabas
+  const initialRoute = useMemo(() => readAdminRoute(), []);
+  const [section, setSection] = useState<AdminSection>(
+    requestedNav?.section ?? initialRoute?.section ?? 'resumen'
+  );
 
   // Filtros de productos
   const [productSearch, setProductSearch] = useState('');
@@ -269,9 +276,9 @@ export function AdminPanelView({
   const [confirmReload, setConfirmReload] = useState(false);
   const [reloading, setReloading] = useState(false);
 
-  // Paginación de la lista de inventario (catálogos de 500+ productos)
-  const PRODUCTS_PAGE_SIZE = 5;
-  const [productVisibleCount, setProductVisibleCount] = useState(PRODUCTS_PAGE_SIZE);
+  // Paginación del inventario (página y tamaño guardados en la dirección)
+  const [productPage, setProductPage] = useState(initialRoute?.page ?? 1);
+  const [productPageSize, setProductPageSize] = useState<number>(initialRoute?.size ?? INVENTORY_PAGE_SIZES[0]);
 
   const applyImageToSlot = (url: string, slot = imageSlot) => {
     setEditingProduct((prev) => (prev ? setProductImageSlot(prev, slot, url) : prev));
@@ -558,22 +565,37 @@ export function AdminPanelView({
     });
   }, [products, productSearch, productCategory, productGender]);
 
+  // Al cambiar búsqueda o filtros se vuelve a la página 1 (no al cargar la página)
+  const filtersReadyRef = useRef(false);
   useEffect(() => {
-    setProductVisibleCount(PRODUCTS_PAGE_SIZE);
+    if (!filtersReadyRef.current) {
+      filtersReadyRef.current = true;
+      return;
+    }
+    setProductPage(1);
   }, [productSearch, productCategory, productGender]);
 
+  const productTotalPages = Math.max(1, Math.ceil(filteredProducts.length / productPageSize));
+  // Mientras llega el catálogo completo no se pierde la página pedida
+  const currentProductPage = Math.min(productPage, productTotalPages);
   const visibleProducts = useMemo(
-    () => filteredProducts.slice(0, productVisibleCount),
-    [filteredProducts, productVisibleCount]
+    () =>
+      filteredProducts.slice((currentProductPage - 1) * productPageSize, currentProductPage * productPageSize),
+    [filteredProducts, currentProductPage, productPageSize]
   );
 
-  // Carga automática de más productos al hacer scroll en el inventario
-  const inventoryLoadMoreRef = useInfiniteScroll(
-    () => setProductVisibleCount((n) => n + PRODUCTS_PAGE_SIZE),
-    section === 'productos' && filteredProducts.length > visibleProducts.length,
-    visibleProducts.length,
-    '150px'
-  );
+  const goToProductPage = (page: number) => {
+    setProductPage(Math.min(Math.max(1, page), productTotalPages));
+    document.getElementById('inventory-list-top')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  useEffect(() => {
+    writeAdminRoute({ section, page: productPage, size: productPageSize });
+  }, [section, productPage, productPageSize]);
+
+  useEffect(() => {
+    onSectionChange?.(section);
+  }, [section, onSectionChange]);
 
   const filteredOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase();
@@ -729,7 +751,7 @@ export function AdminPanelView({
     { id: 'resumen', label: 'Resumen', icon: LayoutDashboard },
     { id: 'productos', label: 'Inventario', icon: Layers, count: products.length },
     { id: 'pedidos', label: 'Pedidos', icon: Package, count: orderStats ? Math.max(orderStats.total, orders.length) : orders.length },
-    { id: 'reservas', label: 'Reservas', icon: CalendarCheck, count: reservations.length },
+    { id: 'reservas', label: 'Reservas', icon: CalendarCheck, count: reservations.length || undefined },
     { id: 'meta', label: 'Meta / Pixel', icon: Megaphone },
     { id: 'configuracion', label: 'Configuración', icon: Settings },
   ];
@@ -1168,7 +1190,7 @@ export function AdminPanelView({
 
           {/* ==================== 2. PRODUCTOS E INVENTARIO ==================== */}
           {section === 'productos' && (
-            <div className="bg-white border border-[#E5E5E5] rounded-xl p-5 space-y-5">
+            <div id="inventory-list-top" className="bg-white border border-[#E5E5E5] rounded-xl p-5 space-y-5 scroll-mt-4">
               {/* Uso del almacenamiento de productos */}
               <div
                 className={`rounded-xl border p-4 space-y-2 ${
@@ -1621,21 +1643,80 @@ export function AdminPanelView({
                     ))}
                   </div>
 
-                  <div ref={inventoryLoadMoreRef} aria-hidden="true" className="h-px" />
-                  {filteredProducts.length > visibleProducts.length && (
-                    <div className="pt-4 flex flex-col items-center gap-2 text-xs">
-                      <span className="text-[#707070] font-mono">
-                        Mostrando {visibleProducts.length} de {filteredProducts.length} productos
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setProductVisibleCount((n) => n + PRODUCTS_PAGE_SIZE)}
-                        className="h-9 px-4 rounded-lg border border-black bg-white font-display text-[11px] font-bold uppercase cursor-pointer hover:bg-[#00FF00]"
-                      >
-                        Ver {Math.min(PRODUCTS_PAGE_SIZE, filteredProducts.length - visibleProducts.length)} más
-                      </button>
-                    </div>
-                  )}
+                  {filteredProducts.length > 0 && (() => {
+                    const total = productTotalPages;
+                    const cur = currentProductPage;
+                    const nums = Array.from(new Set([1, cur - 1, cur, cur + 1, total]))
+                      .filter((n) => n >= 1 && n <= total)
+                      .sort((a, b) => a - b);
+                    const btn =
+                      'h-9 min-w-9 px-3 rounded-lg border font-mono text-xs font-semibold tabular-nums cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed';
+                    const from = (cur - 1) * productPageSize + 1;
+                    const to = Math.min(cur * productPageSize, filteredProducts.length);
+                    return (
+                      <div className="pt-5 flex flex-col items-center gap-3 text-xs">
+                        <nav aria-label="Páginas del inventario" className="flex flex-wrap items-center justify-center gap-1.5">
+                          <button type="button" className={`${btn} border-[#E5E5E5] bg-white`} disabled={cur <= 1} onClick={() => goToProductPage(cur - 1)}>
+                            ‹ Anterior
+                          </button>
+                          {nums.map((n, i) => (
+                            <span key={n} className="inline-flex items-center gap-1.5">
+                              {i > 0 && n - nums[i - 1] > 1 && <span className="text-[#9a9a9a] px-0.5">…</span>}
+                              <button
+                                type="button"
+                                aria-current={n === cur ? 'page' : undefined}
+                                onClick={() => goToProductPage(n)}
+                                className={`${btn} ${n === cur ? 'border-black bg-black text-[#00FF00]' : 'border-[#E5E5E5] bg-white hover:border-black'}`}
+                              >
+                                {n}
+                              </button>
+                            </span>
+                          ))}
+                          <button type="button" className={`${btn} border-[#E5E5E5] bg-white`} disabled={cur >= total} onClick={() => goToProductPage(cur + 1)}>
+                            Siguiente ›
+                          </button>
+                        </nav>
+                        <div className="flex flex-wrap items-center justify-center gap-3 text-[#707070]">
+                          <span className="font-mono tabular-nums">
+                            {from}–{to} de {filteredProducts.length} · página {cur} de {total}
+                          </span>
+                          <label className="inline-flex items-center gap-1.5">
+                            <span>Ir a</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={total}
+                              defaultValue={cur}
+                              key={cur}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') goToProductPage(Number((e.target as HTMLInputElement).value) || 1);
+                              }}
+                              onBlur={(e) => {
+                                const v = Number(e.target.value) || 1;
+                                if (v !== cur) goToProductPage(v);
+                              }}
+                              className="w-16 h-8 px-2 rounded-lg border border-[#E5E5E5] bg-white font-mono text-xs tabular-nums"
+                            />
+                          </label>
+                          <label className="inline-flex items-center gap-1.5">
+                            <span>Por página</span>
+                            <select
+                              value={productPageSize}
+                              onChange={(e) => {
+                                setProductPageSize(Number(e.target.value));
+                                setProductPage(1);
+                              }}
+                              className="h-8 px-2 rounded-lg border border-[#E5E5E5] bg-white text-xs"
+                            >
+                              {INVENTORY_PAGE_SIZES.map((n) => (
+                                <option key={n} value={n}>{n}</option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </>
               )}
             </div>
@@ -1978,42 +2059,6 @@ export function AdminPanelView({
                     <span className="block text-[11px] text-[#707070] mt-1 font-mono">
                       Vista previa: {formatCOP(settingsDraft.freeShippingThresholdCop || 0)}
                     </span>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-[0.06em] text-black mb-1.5">
-                      Código Promocional Activo
-                    </label>
-                    <input
-                      type="text"
-                      value={settingsDraft.promoCode}
-                      onChange={(e) =>
-                        setSettingsDraft((prev) => ({
-                          ...prev,
-                          promoCode: e.target.value.toUpperCase(),
-                        }))
-                      }
-                      className="w-full h-10 px-3 rounded-lg border border-black font-mono text-sm uppercase focus:outline-2 focus:outline-offset-2 focus:outline-[#00FF00]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-[0.06em] text-black mb-1.5">
-                      Porcentaje de Descuento (%)
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={70}
-                      value={settingsDraft.promoDiscountPercent}
-                      onChange={(e) =>
-                        setSettingsDraft((prev) => ({
-                          ...prev,
-                          promoDiscountPercent: Number(e.target.value),
-                        }))
-                      }
-                      className="w-full h-10 px-3 rounded-lg border border-black font-mono text-sm tabular-nums focus:outline-2 focus:outline-offset-2 focus:outline-[#00FF00]"
-                    />
                   </div>
 
                   <div>
