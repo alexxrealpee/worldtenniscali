@@ -28,6 +28,7 @@ export const FAVORITE_BRANDS: BrandEntry[] = [
   { name: 'Hugo boss', slug: 'hugo-boss', wordmark: 'BOSS', keywords: ['hugo boss', 'boss'] },
   { name: 'Golden Goose', slug: 'golden-goose', wordmark: 'GOLDEN GOOSE', keywords: ['golden goose', 'ggdb'] },
   { name: 'Versace', slug: 'versace', wordmark: 'VERSACE', keywords: ['versace'] },
+  { name: 'UGG', slug: 'ugg', wordmark: 'UGG', keywords: ['ugg'] },
 ];
 
 export function matchesBrand(product: { brand: string; name: string }, brand: Pick<BrandEntry, 'keywords'>): boolean {

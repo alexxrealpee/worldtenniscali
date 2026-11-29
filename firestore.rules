@@ -82,9 +82,10 @@ service cloud.firestore {
           'id', 'userId', 'createdAt', 'customerName', 'email', 'phone',
           'city', 'address', 'deliveryMethod', 'paymentMethod', 'items',
           'subtotalCop', 'discountCop', 'shippingCop', 'totalCop', 'status',
-          'paymentProofUrl', 'paymentProofAt'
+          'paymentProofUrl', 'paymentProofAt', 'createdTs'
         ]) &&
         isValidId(data.id) &&
+        (!('createdTs' in data) || (data.createdTs is number && data.createdTs > 0)) &&
         (!('userId' in data) || (data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128)) &&
         data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64 &&
         data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 160 &&
@@ -204,7 +205,7 @@ service cloud.firestore {
         incoming().id == existing().id &&
         incoming().createdAt == existing().createdAt && (
           (isAdmin() &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'address', 'city', 'paymentProofUrl', 'paymentProofAt'])) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'address', 'city', 'paymentProofUrl', 'paymentProofAt', 'createdTs'])) ||
           (isSignedIn() && existing().get('userId', '') == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly(['paymentProofUrl', 'paymentProofAt']))
         );

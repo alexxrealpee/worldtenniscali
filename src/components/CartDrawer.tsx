@@ -188,6 +188,7 @@ export function CartDrawer({
     const newOrder: Order = {
       id: `CS-${Math.floor(10000 + Math.random() * 90000)}`,
       userId: googleUserUid,
+      createdTs: Date.now(),
       createdAt: new Date().toLocaleDateString('es-CO', {
         month: 'short',
         day: 'numeric',

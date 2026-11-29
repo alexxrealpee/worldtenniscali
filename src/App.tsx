@@ -55,6 +55,12 @@ import {
   subscribeCustomerOrders,
   subscribeCustomerReservations,
   subscribeOrders,
+  notifyNewOrder,
+  fetchOlderOrders,
+  fetchOrderStats,
+  backfillOrderTimestamps,
+  OrderCursor,
+  OrderStats,
   subscribePublicProducts,
   subscribeCatalogSnapshot,
   fetchAllProductsFromServer,
@@ -67,6 +73,8 @@ import {
   updateReservationStatusInFirestore,
   verifyFirestoreProductsAccess,
 } from './lib/firebase';
+import { parseOrderDate, sortOrdersNewestFirst } from './utils/orderTime';
+import { PRODUCT_LIMIT, PRODUCT_LIMIT_MESSAGE } from './config/limits';
 import {
   CartItem,
   CustomerProfile,
@@ -158,7 +166,16 @@ export default function App() {
   const [wishlistIds, setWishlistIds] = useState<string[]>(() =>
     loadStorage('wtc_wishlist', ['air-street-cali-neon-90', 'vanguard-runner-pro-x'])
   );
-  const [orders, setOrders] = useState<Order[]>(() => loadStorage('wtc_orders', []));
+  const [ordersRaw, setOrders] = useState<Order[]>(() => loadStorage('wtc_orders', []));
+  // Siempre del más reciente al más antiguo
+  const orders = useMemo(() => sortOrdersNewestFirst(ordersRaw), [ordersRaw]);
+  // Pedidos del admin: últimos en vivo + páginas antiguas bajo demanda (ahorra lecturas)
+  const knownOrdersRef = useRef<Map<string, Order>>(new Map());
+  const ordersCursorRef = useRef<OrderCursor | null>(null);
+  const [ordersHasMore, setOrdersHasMore] = useState(false);
+  const [ordersLoadingMore, setOrdersLoadingMore] = useState(false);
+  const [orderStats, setOrderStats] = useState<OrderStats | null>(null);
+  const statsTimerRef = useRef<number | null>(null);
   const [reservations, setReservations] = useState<DropReservation[]>(() =>
     loadStorage('wtc_rsvps', [])
   );
@@ -382,10 +399,35 @@ export default function App() {
     if (!authReady || !firebaseUser) return;
 
     if (isAdminUser) {
+      knownOrdersRef.current = new Map();
+      ordersCursorRef.current = null;
+      let firstSnapshot = true;
+      // Completa una sola vez la marca de tiempo de pedidos antiguos (si falta)
+      void backfillOrderTimestamps(parseOrderDate)
+        .then((fixed) => {
+          if (fixed > 0) {
+            // Los pedidos antiguos ya tienen marca: se paginan desde el principio
+            ordersCursorRef.current = null;
+            setOrdersHasMore(true);
+          }
+        })
+        .catch(() => {});
       const unsubOrders = subscribeOrders(
-        (cloudOrders) => {
-          setOrders(cloudOrders);
+        (cloudOrders, info) => {
+          const known = knownOrdersRef.current;
+          info.removedIds.forEach((id) => known.delete(id));
+          cloudOrders.forEach((o) => known.set(o.id, o));
+          if (firstSnapshot) {
+            firstSnapshot = false;
+            ordersCursorRef.current = info.cursor;
+            setOrdersHasMore(info.full);
+          }
+          setOrders(Array.from(known.values()));
           setFirestoreSyncError(null);
+          if (statsTimerRef.current) window.clearTimeout(statsTimerRef.current);
+          statsTimerRef.current = window.setTimeout(() => {
+            fetchOrderStats().then(setOrderStats).catch(() => {});
+          }, 1500);
         },
         (err) => {
           const msg = err instanceof Error ? err.message : String(err);
@@ -416,6 +458,7 @@ export default function App() {
       return () => {
         unsubOrders();
         unsubReservations();
+        if (statsTimerRef.current) window.clearTimeout(statsTimerRef.current);
       };
     }
 
@@ -810,6 +853,10 @@ export default function App() {
   };
 
   const handleSaveProduct = async (product: Sneaker, isNew: boolean) => {
+    if (isNew && !products.some((p) => p.id === product.id) && products.length >= PRODUCT_LIMIT) {
+      showToast(PRODUCT_LIMIT_MESSAGE);
+      return;
+    }
     setProducts((prev) =>
       isNew ? [product, ...prev] : prev.map((p) => (p.id === product.id ? product : p))
     );
@@ -916,6 +963,17 @@ export default function App() {
     verb = 'importados'
   ): Promise<void> => {
     if (imported.length === 0) return;
+    const currentIds = new Set(products.map((p) => p.id));
+    const newCount = new Set(imported.filter((p) => !currentIds.has(p.id)).map((p) => p.id)).size;
+    if (newCount > 0 && products.length + newCount > PRODUCT_LIMIT) {
+      const room = Math.max(0, PRODUCT_LIMIT - products.length);
+      showToast(
+        room > 0
+          ? `Solo caben ${room} productos nuevos (límite ${PRODUCT_LIMIT}). ${PRODUCT_LIMIT_MESSAGE}`
+          : PRODUCT_LIMIT_MESSAGE
+      );
+      throw new Error(PRODUCT_LIMIT_MESSAGE);
+    }
     const byId = new Map(imported.map((p) => [p.id, p]));
     setProducts((prev) => {
       const updated = prev.map((p) => byId.get(p.id) ?? p);
@@ -985,18 +1043,47 @@ export default function App() {
   // Guarda el pedido en Firestore; si falla, el carrito no se vacía y se avisa al cliente
   const handlePlaceOrder = async (order: Order) => {
     await saveOrderToFirestore(order);
+    void notifyNewOrder(order.id);
     metaEvents.purchase(order, (id) => products.find((p) => p.id === id)?.sku || id);
     // Sin duplicar si la sincronización en vivo ya trajo el pedido
     setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]);
   };
 
+  const handleLoadMoreOrders = async () => {
+    const cursor = ordersCursorRef.current;
+    if (ordersLoadingMore) return;
+    setOrdersLoadingMore(true);
+    try {
+      const page = await fetchOlderOrders(cursor);
+      ordersCursorRef.current = page.cursor;
+      setOrdersHasMore(page.hasMore);
+      page.orders.forEach((o) => {
+        if (!knownOrdersRef.current.has(o.id)) knownOrdersRef.current.set(o.id, o);
+      });
+      setOrders(Array.from(knownOrdersRef.current.values()));
+    } catch (err) {
+      showToast('No se pudieron cargar más pedidos. Intenta de nuevo.');
+      setFirestoreSyncError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setOrdersLoadingMore(false);
+    }
+  };
+
+  const refreshOrderStats = () => {
+    if (isAdminUser) fetchOrderStats().then(setOrderStats).catch(() => {});
+  };
+
   const handleDeleteOrder = async (order: Order) => {
     await deleteOrderFromFirestore(order);
+    knownOrdersRef.current.delete(order.id);
     setOrders((prev) => prev.filter((o) => o.id !== order.id));
+    refreshOrderStats();
     showToast(`Pedido #${order.id} eliminado`);
   };
 
   const handleUpdateOrderStatus = async (orderId: string, status: OrderStatus) => {
+    const known = knownOrdersRef.current.get(orderId);
+    if (known) knownOrdersRef.current.set(orderId, { ...known, status });
     setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status } : o)));
     showToast(`Pedido #${orderId} actualizado`);
     try {
@@ -1293,6 +1380,10 @@ export default function App() {
             <AdminPanelView
               products={products}
               orders={orders}
+              ordersHasMore={ordersHasMore}
+              ordersLoadingMore={ordersLoadingMore}
+              onLoadMoreOrders={handleLoadMoreOrders}
+              orderStats={orderStats}
               reservations={reservations}
               settings={storeSettings}
               adminEmail={firebaseUser.email ?? 'admin@worldtenniscali.co'}

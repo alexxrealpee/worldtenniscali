@@ -11,3 +11,4 @@ coverage/
 public/api/addi/config.php
 public/api/addi/data/*.json
 public/api/meta/data/*.csv
+public/api/notify/data/*.flag

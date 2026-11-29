@@ -1,5 +1,6 @@
 import { OrderShippingDialog } from './OrderShippingDialog';
 import { MetaIntegrationPanel } from './MetaIntegrationPanel';
+import { PRODUCT_LIMIT, PRODUCT_LIMIT_MESSAGE } from '../config/limits';
 import { ADDI_FINAL_FAIL, AddiStatus, fetchAddiStatus } from '../lib/addi';
 import { enableSizesForGender } from '../utils/sizes';
 import { downloadMetaCatalogCsv } from '../utils/metaCatalog';
@@ -44,6 +45,7 @@ import {
   formatFileSize,
   ImageCompressionStats,
   listStoredProductImages,
+  OrderStats,
   StoredMediaItem,
   uploadProductImageToStorage,
   uploadProductThumbnail,
@@ -73,6 +75,12 @@ export type AdminSection = 'resumen' | 'productos' | 'pedidos' | 'reservas' | 'm
 interface AdminPanelViewProps {
   products: Sneaker[];
   orders: Order[];
+  /** Hay pedidos más antiguos sin cargar (se cargan por páginas para ahorrar lecturas). */
+  ordersHasMore?: boolean;
+  ordersLoadingMore?: boolean;
+  onLoadMoreOrders?: () => void;
+  /** Totales de todos los pedidos calculados en el servidor. */
+  orderStats?: OrderStats | null;
   reservations: DropReservation[];
   settings: StoreSettings;
   adminEmail: string;
@@ -205,6 +213,10 @@ function createEmptyProduct(): Sneaker {
 export function AdminPanelView({
   products,
   orders,
+  ordersHasMore = false,
+  ordersLoadingMore = false,
+  onLoadMoreOrders,
+  orderStats = null,
   reservations,
   settings,
   adminEmail,
@@ -249,6 +261,8 @@ export function AdminPanelView({
   // Modal de creación / edición de producto
   const [editingProduct, setEditingProduct] = useState<Sneaker | null>(null);
   const [isCreatingProduct, setIsCreatingProduct] = useState(false);
+  const [limitDialogOpen, setLimitDialogOpen] = useState(false);
+  const atProductLimit = products.length >= PRODUCT_LIMIT;
   const [imageSlot, setImageSlot] = useState(0);
   const [importOpen, setImportOpen] = useState(false);
   const [optimizerOpen, setOptimizerOpen] = useState(false);
@@ -475,19 +489,24 @@ export function AdminPanelView({
       0
     );
 
+    // Con pedidos paginados, los totales salen del servidor (todas las ventas, no solo las cargadas)
+    const useServer = !!orderStats && orderStats.total > orders.length;
+    const revenue = useServer ? orderStats!.revenue : totalRevenue;
+    const validCount = useServer ? orderStats!.validCount : validOrders.length;
     return {
-      totalRevenue,
-      averageTicket: validOrders.length > 0 ? Math.round(totalRevenue / validOrders.length) : 0,
+      totalRevenue: revenue,
+      averageTicket: validCount > 0 ? Math.round(revenue / validCount) : 0,
       customersCount: customerKeys.size,
       unitsSold,
-      validOrdersCount: validOrders.length,
-      pendingOrders,
+      validOrdersCount: validCount,
+      pendingOrders: useServer ? orderStats!.pending : pendingOrders,
+      partialSample: useServer ? orders.length : 0,
       activeOffers,
       totalSizeSlots,
       availableSizeSlots,
       lowStockProducts,
     };
-  }, [products, orders]);
+  }, [products, orders, orderStats]);
 
   // Distribución real del catálogo por marca (campo "brand" de cada producto)
   const brandDistribution = useMemo(() => {
@@ -572,6 +591,10 @@ export function AdminPanelView({
   }, [orders, orderStatusTab, orderSearch]);
 
   const openCreateModal = () => {
+    if (atProductLimit) {
+      setLimitDialogOpen(true);
+      return;
+    }
     setEditingProduct(createEmptyProduct());
     setIsCreatingProduct(true);
     setImageSlot(0);
@@ -615,6 +638,10 @@ export function AdminPanelView({
         : undefined,
     };
 
+    if (isCreatingProduct && atProductLimit) {
+      setLimitDialogOpen(true);
+      return;
+    }
     onSaveProduct(cleanProduct, isCreatingProduct);
     setEditingProduct(null);
   };
@@ -635,6 +662,7 @@ export function AdminPanelView({
 
     const manualOrder: Order = {
       id: `POS-${Math.floor(10000 + Math.random() * 90000)}`,
+      createdTs: Date.now(),
       createdAt: new Date().toLocaleDateString('es-CO', {
         month: 'short',
         day: 'numeric',
@@ -694,7 +722,7 @@ export function AdminPanelView({
   const navItems: { id: AdminSection; label: string; icon: typeof LayoutDashboard; count?: number }[] = [
     { id: 'resumen', label: 'Resumen', icon: LayoutDashboard },
     { id: 'productos', label: 'Inventario', icon: Layers, count: products.length },
-    { id: 'pedidos', label: 'Pedidos', icon: Package, count: orders.length },
+    { id: 'pedidos', label: 'Pedidos', icon: Package, count: orderStats ? Math.max(orderStats.total, orders.length) : orders.length },
     { id: 'reservas', label: 'Reservas', icon: CalendarCheck, count: reservations.length },
     { id: 'meta', label: 'Meta / Pixel', icon: Megaphone },
     { id: 'configuracion', label: 'Configuración', icon: Settings },
@@ -952,6 +980,7 @@ export function AdminPanelView({
                   </div>
                   <div className="text-xs text-[#5E5E5E] mt-1 font-mono tabular-nums">
                     {kpis.customersCount} {kpis.customersCount === 1 ? 'cliente' : 'clientes'} · {kpis.unitsSold} {kpis.unitsSold === 1 ? 'par vendido' : 'pares vendidos'}
+                    {kpis.partialSample > 0 && ` (últimos ${kpis.partialSample} pedidos)`}
                   </div>
                 </div>
               </div>
@@ -1075,7 +1104,7 @@ export function AdminPanelView({
                     onClick={() => setSection('pedidos')}
                     className="text-xs font-display font-bold uppercase text-[#026e00] hover:underline cursor-pointer"
                   >
-                    Ver Todos ({orders.length})
+                    Ver Todos ({orderStats ? Math.max(orderStats.total, orders.length) : orders.length})
                   </button>
                 </div>
 
@@ -1134,6 +1163,37 @@ export function AdminPanelView({
           {/* ==================== 2. PRODUCTOS E INVENTARIO ==================== */}
           {section === 'productos' && (
             <div className="bg-white border border-[#E5E5E5] rounded-xl p-5 space-y-5">
+              {/* Uso del almacenamiento de productos */}
+              <div
+                className={`rounded-xl border p-4 space-y-2 ${
+                  atProductLimit ? 'border-red-300 bg-red-50' : 'border-[#E5E5E5] bg-[#FAFAFA]'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-display font-bold uppercase tracking-[0.04em] text-black">
+                    Almacenamiento en la nube
+                  </span>
+                  <span className={`font-mono tabular-nums font-semibold ${atProductLimit ? 'text-red-700' : 'text-black'}`}>
+                    {Math.min(products.length, PRODUCT_LIMIT)} / {PRODUCT_LIMIT} productos
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-[#E5E5E5] overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${
+                      atProductLimit ? 'bg-red-600' : products.length >= PRODUCT_LIMIT * 0.95 ? 'bg-amber-500' : 'bg-[#0f6b3f]'
+                    }`}
+                    style={{ width: `${Math.min(100, (products.length / PRODUCT_LIMIT) * 100)}%` }}
+                  />
+                </div>
+                {atProductLimit ? (
+                  <p className="text-xs font-semibold text-red-700">{PRODUCT_LIMIT_MESSAGE}</p>
+                ) : (
+                  <p className="text-[11px] text-[#707070]">
+                    Puedes agregar {PRODUCT_LIMIT - products.length} productos más.
+                  </p>
+                )}
+              </div>
+
               {missingPageProductsCount > 0 && onAddMissingPageProductsToCloud && (
                 <div className="bg-[#00FF00]/15 border-[1.5px] border-black rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
                   <div className="text-xs">
@@ -1777,6 +1837,26 @@ export function AdminPanelView({
                   ))}
                 </div>
               )}
+
+              {(ordersHasMore || orders.length > 0) && (
+                <div className="pt-2 flex flex-col items-center gap-2">
+                  <p className="text-[11px] text-[#707070] text-center">
+                    Mostrando {orders.length}
+                    {orderStats && orderStats.total > orders.length ? ` de ${orderStats.total}` : ''} pedidos · del más reciente al más antiguo
+                  </p>
+                  {ordersHasMore && onLoadMoreOrders && (
+                    <button
+                      type="button"
+                      onClick={onLoadMoreOrders}
+                      disabled={ordersLoadingMore}
+                      className="w-full sm:w-auto h-10 px-5 rounded-lg border border-black bg-white text-black font-display text-xs font-bold uppercase inline-flex items-center justify-center gap-2 hover:bg-[#F5F5F5] disabled:opacity-50 cursor-pointer"
+                    >
+                      <RefreshCw className={`w-4 h-4 ${ordersLoadingMore ? 'animate-spin' : ''}`} />
+                      {ordersLoadingMore ? 'Cargando…' : 'Cargar pedidos anteriores'}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -2153,6 +2233,38 @@ export function AdminPanelView({
           onSaveProducts={onBulkSaveProducts}
           onClose={() => setOptimizerOpen(false)}
         />
+      )}
+
+      {limitDialogOpen && (
+        <div
+          className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Límite de almacenamiento"
+          onClick={() => setLimitDialogOpen(false)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-sm w-full p-6 text-center space-y-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mx-auto w-12 h-12 rounded-full bg-red-100 text-red-700 flex items-center justify-center">
+              <HardDrive className="w-6 h-6" />
+            </div>
+            <h2 className="font-display text-lg font-bold uppercase text-black">Alcanzaste el límite de memoria</h2>
+            <p className="text-sm text-[#444]">
+              Tu tienda llegó a {PRODUCT_LIMIT} productos. Comunícate con soporte para ampliar la memoria de
+              almacenamiento en la nube.
+            </p>
+            <p className="text-xs text-[#707070]">Puedes seguir editando o eliminando los productos existentes.</p>
+            <button
+              type="button"
+              onClick={() => setLimitDialogOpen(false)}
+              className="w-full h-11 rounded-lg bg-black text-white font-display text-xs font-bold uppercase cursor-pointer"
+            >
+              Entendido
+            </button>
+          </div>
+        </div>
       )}
 
       {importOpen && onImportProducts && (

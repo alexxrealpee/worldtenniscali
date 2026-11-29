@@ -69,6 +69,8 @@ export interface Order {
   id: string;
   userId?: string;
   createdAt: string;
+  /** Momento exacto de creación (ms). Permite ordenar y paginar los pedidos. */
+  createdTs?: number;
   customerName: string;
   email: string;
   phone: string;

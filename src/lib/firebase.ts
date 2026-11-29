@@ -27,6 +27,15 @@ import {
   limit,
   onSnapshot,
   query,
+  orderBy,
+  startAfter,
+  getDocs,
+  getCountFromServer,
+  getAggregateFromServer,
+  sum,
+  count,
+  QueryDocumentSnapshot,
+  DocumentData,
   setDoc,
   updateDoc,
   where,
@@ -559,22 +568,110 @@ export async function saveMetaIntegration(settings: MetaIntegrationSettings): Pr
   }
 }
 
+export const ORDERS_PAGE_SIZE = 25;
+export type OrderCursor = QueryDocumentSnapshot<DocumentData>;
+
+/**
+ * Pedidos más recientes en tiempo real (solo los últimos ORDERS_PAGE_SIZE, no toda la colección).
+ * `removedIds`: pedidos borrados de verdad (no los que solo salieron de la ventana por llegar uno nuevo).
+ */
 export function subscribeOrders(
-  onData: (orders: Order[]) => void,
+  onData: (orders: Order[], info: { cursor: OrderCursor | null; full: boolean; removedIds: string[] }) => void,
   onError: (err: unknown) => void
 ) {
   const path = 'orders';
+  const q = query(collection(db, path), orderBy('createdTs', 'desc'), limit(ORDERS_PAGE_SIZE));
   return onSnapshot(
-    collection(db, path),
+    q,
     (snapshot) => {
       const list = snapshot.docs.map((d) => d.data() as Order);
-      onData(list);
+      const last = snapshot.docs[snapshot.docs.length - 1];
+      const full = snapshot.size >= ORDERS_PAGE_SIZE;
+      const lastTs = last ? Number(last.get('createdTs')) || 0 : 0;
+      const removedIds = snapshot
+        .docChanges()
+        .filter((c) => c.type === 'removed')
+        .filter((c) => !full || (Number(c.doc.get('createdTs')) || 0) > lastTs)
+        .map((c) => c.doc.id);
+      onData(list, { cursor: last ?? null, full, removedIds });
     },
     (error) => {
       handleFirestoreError(error, OperationType.LIST, path, false);
       onError(error);
     }
   );
+}
+
+/** Siguiente página de pedidos más antiguos (lectura única, se cobra solo esta página). */
+export async function fetchOlderOrders(
+  cursor: OrderCursor | null
+): Promise<{ orders: Order[]; cursor: OrderCursor | null; hasMore: boolean }> {
+  const path = 'orders';
+  try {
+    const snap = await getDocs(
+      cursor
+        ? query(collection(db, path), orderBy('createdTs', 'desc'), startAfter(cursor), limit(ORDERS_PAGE_SIZE))
+        : query(collection(db, path), orderBy('createdTs', 'desc'), limit(ORDERS_PAGE_SIZE))
+    );
+    return {
+      orders: snap.docs.map((d) => d.data() as Order),
+      cursor: snap.docs[snap.docs.length - 1] ?? cursor,
+      hasMore: snap.size >= ORDERS_PAGE_SIZE,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path, false);
+    throw error;
+  }
+}
+
+export interface OrderStats {
+  total: number;
+  validCount: number;
+  revenue: number;
+  pending: number;
+}
+
+/** Totales de todos los pedidos con consultas de agregación (1 lectura por cada 1000 pedidos). */
+export async function fetchOrderStats(): Promise<OrderStats> {
+  const col = collection(db, 'orders');
+  const [all, valid, pending] = await Promise.all([
+    getCountFromServer(col),
+    getAggregateFromServer(query(col, where('status', '!=', 'Cancelado')), { n: count(), revenue: sum('totalCop') }),
+    getCountFromServer(query(col, where('status', 'not-in', ['Entregado', 'Cancelado']))),
+  ]);
+  return {
+    total: all.data().count,
+    validCount: valid.data().n,
+    revenue: Number(valid.data().revenue) || 0,
+    pending: pending.data().count,
+  };
+}
+
+/**
+ * Pedidos antiguos sin marca de tiempo (createdTs) no aparecen en la consulta ordenada.
+ * Se comparan dos conteos (muy baratos) y solo si faltan se completan una única vez.
+ */
+export async function backfillOrderTimestamps(parseDate: (createdAt: string) => number): Promise<number> {
+  const col = collection(db, 'orders');
+  const [all, stamped] = await Promise.all([
+    getCountFromServer(col),
+    getCountFromServer(query(col, orderBy('createdTs'))),
+  ]);
+  if (all.data().count === stamped.data().count) return 0;
+  const snap = await getDocsFromServer(col);
+  const missing = snap.docs.filter((d) => typeof d.get('createdTs') !== 'number');
+  // Orden estable dentro del mismo día: se suma un desfase pequeño según el número del pedido
+  let fixed = 0;
+  for (let start = 0; start < missing.length; start += 400) {
+    const batch = writeBatch(db);
+    missing.slice(start, start + 400).forEach((d, i) => {
+      const ts = parseDate(String(d.get('createdAt') || '')) || Date.UTC(2025, 0, 1);
+      batch.update(d.ref, { createdTs: ts + ((start + i) % 1000) });
+    });
+    await batch.commit();
+    fixed += Math.min(400, missing.length - start);
+  }
+  return fixed;
 }
 
 export function subscribeReservations(
@@ -882,12 +979,32 @@ export function normalizeProductForStore(product: Sneaker): Sneaker {
   return sanitizeSneakerForFirestore(product) as unknown as Sneaker;
 }
 
+/**
+ * Pide al servidor de la tienda que envíe el correo de aviso del pedido.
+ * Solo se manda el número del pedido y el token de sesión; el servidor lee el pedido de Firestore.
+ * Nunca bloquea ni hace fallar la compra.
+ */
+export async function notifyNewOrder(orderId: string): Promise<void> {
+  try {
+    if (typeof window === 'undefined' || !/worldtenniscali\.com$/i.test(window.location.hostname)) return;
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) return;
+    await fetch('/api/notify/order.php', {
+      method: 'POST',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ orderId }),
+    });
+  } catch {
+    // El aviso por correo es opcional: el pedido ya quedó guardado
+  }
+}
+
 export async function saveOrderToFirestore(order: Order): Promise<void> {
   const path = `orders/${order.id}`;
   try {
-    const payload = auth.currentUser?.uid
-      ? { ...order, userId: auth.currentUser.uid }
-      : { ...order };
+    const base = { ...order, createdTs: order.createdTs || Date.now() };
+    const payload = auth.currentUser?.uid ? { ...base, userId: auth.currentUser.uid } : base;
     await setDoc(doc(db, 'orders', order.id), stripUndefined(payload));
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
