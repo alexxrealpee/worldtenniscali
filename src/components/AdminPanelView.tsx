@@ -626,16 +626,21 @@ export function AdminPanelView({
       name: editingProduct.name.trim(),
       brand: editingProduct.brand.trim() || 'WORLDTENNISCALI',
       sku: editingProduct.sku.trim().toUpperCase() || `WTC-${Date.now().toString().slice(-4)}`,
-      priceCop: Math.max(10000, Number(editingProduct.priceCop) || 0),
-      originalPriceCop: editingProduct.isOffer
-        ? Math.max(
-            Number(editingProduct.priceCop) + 10000,
-            Number(editingProduct.originalPriceCop) || Math.round(editingProduct.priceCop * 1.25)
-          )
-        : undefined,
-      discountPercent: editingProduct.isOffer
-        ? Math.min(80, Math.max(5, Number(editingProduct.discountPercent) || 20))
-        : undefined,
+      ...(() => {
+        // Precio normal + precio con descuento escrito a mano; el % se calcula solo
+        const price = Math.max(10000, Number(editingProduct.priceCop) || 0);
+        const normal = Number(editingProduct.originalPriceCop) || 0;
+        if (editingProduct.isOffer && normal > price) {
+          return {
+            priceCop: price,
+            isOffer: true,
+            originalPriceCop: normal,
+            discountPercent: Math.min(95, Math.max(1, Math.round((1 - price / normal) * 100))),
+          };
+        }
+        const finalPrice = editingProduct.isOffer ? Math.max(price, normal) : price;
+        return { priceCop: finalPrice, isOffer: false, originalPriceCop: undefined, discountPercent: undefined };
+      })(),
     };
 
     if (isCreatingProduct && atProductLimit) {
@@ -1194,7 +1199,8 @@ export function AdminPanelView({
                 )}
               </div>
 
-              {missingPageProductsCount > 0 && onAddMissingPageProductsToCloud && (
+              {/* Aviso de productos de ejemplo sin subir: oculto a pedido de la tienda */}
+              {false && missingPageProductsCount > 0 && onAddMissingPageProductsToCloud && (
                 <div className="bg-[#00FF00]/15 border-[1.5px] border-black rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
                   <div className="text-xs">
                     <span className="font-display font-bold uppercase text-black block">
@@ -2431,67 +2437,98 @@ export function AdminPanelView({
 
               {/* Precios y Ofertas */}
               <div className="bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg p-4 space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block font-bold uppercase tracking-[0.06em] mb-1">
-                      Precio Venta (COP)
-                    </label>
-                    <input
-                      type="number"
-                      min={10000}
-                      step={1000}
-                      value={editingProduct.priceCop}
-                      onChange={(e) =>
-                        setEditingProduct({
-                          ...editingProduct,
-                          priceCop: Number(e.target.value),
-                        })
-                      }
-                      className="w-full h-10 px-3 rounded-lg border border-black bg-white font-mono text-sm tabular-nums"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-bold uppercase tracking-[0.06em] mb-1">
-                      % Descuento (si Oferta)
-                    </label>
-                    <input
-                      type="number"
-                      min={5}
-                      max={80}
-                      disabled={!editingProduct.isOffer}
-                      value={editingProduct.discountPercent ?? 20}
-                      onChange={(e) =>
-                        setEditingProduct({
-                          ...editingProduct,
-                          discountPercent: Number(e.target.value),
-                        })
-                      }
-                      className="w-full h-10 px-3 rounded-lg border border-black bg-white font-mono text-sm tabular-nums disabled:opacity-45"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-bold uppercase tracking-[0.06em] mb-1">
-                      Precio Antes (COP)
-                    </label>
-                    <input
-                      type="number"
-                      min={10000}
-                      step={1000}
-                      disabled={!editingProduct.isOffer}
-                      value={
-                        editingProduct.originalPriceCop ??
-                        Math.round(editingProduct.priceCop * 1.25)
-                      }
-                      onChange={(e) =>
-                        setEditingProduct({
-                          ...editingProduct,
-                          originalPriceCop: Number(e.target.value),
-                        })
-                      }
-                      className="w-full h-10 px-3 rounded-lg border border-black bg-white font-mono text-sm tabular-nums disabled:opacity-45"
-                    />
-                  </div>
-                </div>
+                {(() => {
+                  const offer = Boolean(editingProduct.isOffer);
+                  const normalPrice = offer
+                    ? Number(editingProduct.originalPriceCop ?? editingProduct.priceCop) || 0
+                    : Number(editingProduct.priceCop) || 0;
+                  const offerPrice = offer ? Number(editingProduct.priceCop) || 0 : 0;
+                  const pct =
+                    offer && normalPrice > 0 && offerPrice > 0 && offerPrice < normalPrice
+                      ? Math.round((1 - offerPrice / normalPrice) * 100)
+                      : 0;
+                  const invalidOffer = offer && offerPrice > 0 && offerPrice >= normalPrice;
+                  return (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block font-bold uppercase tracking-[0.06em] mb-1">Precio Normal (COP)</label>
+                        <input
+                          type="number"
+                          min={10000}
+                          step={1000}
+                          value={normalPrice || ''}
+                          onChange={(e) => {
+                            const v = Number(e.target.value) || 0;
+                            setEditingProduct(
+                              offer
+                                ? {
+                                    ...editingProduct,
+                                    originalPriceCop: v,
+                                    discountPercent:
+                                      v > editingProduct.priceCop
+                                        ? Math.round((1 - editingProduct.priceCop / v) * 100)
+                                        : editingProduct.discountPercent,
+                                  }
+                                : { ...editingProduct, priceCop: v }
+                            );
+                          }}
+                          className="w-full h-10 px-3 rounded-lg border border-black bg-white font-mono text-sm tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold uppercase tracking-[0.06em] mb-1">
+                          Precio con Descuento (COP)
+                        </label>
+                        <input
+                          type="number"
+                          min={10000}
+                          step={1000}
+                          placeholder="Opcional · ej. 120000"
+                          value={offer ? offerPrice || '' : ''}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            if (raw === '') {
+                              setEditingProduct({
+                                ...editingProduct,
+                                isOffer: false,
+                                priceCop: normalPrice,
+                                originalPriceCop: undefined,
+                                discountPercent: undefined,
+                              });
+                              return;
+                            }
+                            const v = Number(raw) || 0;
+                            setEditingProduct({
+                              ...editingProduct,
+                              isOffer: true,
+                              originalPriceCop: normalPrice,
+                              priceCop: v,
+                              discountPercent:
+                                normalPrice > v ? Math.round((1 - v / normalPrice) * 100) : undefined,
+                            });
+                          }}
+                          className={`w-full h-10 px-3 rounded-lg border bg-white font-mono text-sm tabular-nums ${
+                            invalidOffer ? 'border-red-500' : 'border-black'
+                          }`}
+                        />
+                        {invalidOffer && (
+                          <p className="text-[11px] text-red-600 mt-1">Debe ser menor que el precio normal.</p>
+                        )}
+                      </div>
+                      <div>
+                        <label className="block font-bold uppercase tracking-[0.06em] mb-1">Descuento</label>
+                        <div className="w-full h-10 px-3 rounded-lg border border-[#E5E5E5] bg-white font-mono text-sm tabular-nums flex items-center justify-between">
+                          <span className={pct > 0 ? 'text-[#026e00] font-bold' : 'text-[#9a9a9a]'}>
+                            {pct > 0 ? `-${pct}%` : 'Sin descuento'}
+                          </span>
+                          {pct > 0 && (
+                            <span className="text-[11px] text-[#707070]">ahorra {formatCOP(normalPrice - offerPrice)}</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div className="flex flex-wrap gap-4 pt-1">
                   <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
@@ -2527,12 +2564,12 @@ export function AdminPanelView({
                         setEditingProduct({
                           ...editingProduct,
                           isOffer: e.target.checked,
-                          discountPercent: e.target.checked
-                            ? editingProduct.discountPercent ?? 20
-                            : undefined,
+                          priceCop: e.target.checked
+                            ? editingProduct.priceCop
+                            : Number(editingProduct.originalPriceCop ?? editingProduct.priceCop) || editingProduct.priceCop,
+                          discountPercent: e.target.checked ? editingProduct.discountPercent : undefined,
                           originalPriceCop: e.target.checked
-                            ? editingProduct.originalPriceCop ??
-                              Math.round(editingProduct.priceCop * 1.25)
+                            ? editingProduct.originalPriceCop ?? editingProduct.priceCop
                             : undefined,
                         })
                       }
