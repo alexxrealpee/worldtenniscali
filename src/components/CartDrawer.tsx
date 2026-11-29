@@ -698,8 +698,6 @@ export function CartDrawer({
                 <div className="grid grid-cols-2 gap-2">
                   {[
                     { id: 'transferencia' as const, label: 'Transferencia / Nequi' },
-                    { id: 'efecty' as const, label: 'Efecty / Supergiros' },
-                    { id: 'contraentrega' as const, label: 'Contraentrega' },
                     { id: 'addi' as const, label: 'Addi · Paga en cuotas' },
                   ].map((pm) => (
                     <button

@@ -5,7 +5,7 @@ import fs from 'fs';
 import path from 'path';
 
 const PORT = Number(process.env.PORT) || 3000;
-const ADMIN_EMAILS = ['alexxrealpee@gmail.com', 'worldtenniscolombia@gmail.com'];
+const ADMIN_EMAILS = ['alexxrealpee@gmail.com', 'worldtenniscolombia@gmail.com', 'toroluis0423@gmail.com'];
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
 
 const ROOT_DIR = process.cwd();

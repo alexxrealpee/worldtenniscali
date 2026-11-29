@@ -6,7 +6,7 @@ import { ResilientImage } from './ResilientImage';
 const SPOTLIGHT_IMAGE = '/spotlight/drop-semana.webp';
 
 const SPOTLIGHT_TEXT =
-  'Sneakers que no ves en cualquier parte: modelos seleccionados uno a uno, nuevas llegadas cada semana y envío gratis contraentrega a toda Colombia.';
+  'Sneakers que no ves en cualquier parte: modelos seleccionados uno a uno, nuevas llegadas cada semana y envío gratis a toda Colombia.';
 
 interface SpotlightDropSectionProps {
   sneaker: Sneaker;
@@ -120,10 +120,10 @@ export function SpotlightDropSection({ sneaker, onExplore }: SpotlightDropSectio
             <div className="bg-white/5 border border-white/15 rounded-lg p-3.5">
               <Layers className="w-4 h-4 text-[#00FF00] mb-2" />
               <div className="font-display text-xs font-bold text-white mb-0.5">
-                Contraentrega a toda Colombia
+                Envío gratis a toda Colombia
               </div>
               <div className="text-[11px] text-white/60">
-                Pagas al recibir y el envío es gratis
+                Paga con transferencia, Nequi o en cuotas con Addi
               </div>
             </div>
           </div>

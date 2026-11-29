@@ -43,7 +43,7 @@ export function buildMetaCatalogCsv(products: Sneaker[]): string {
       const onSale = !!(p.originalPriceCop && p.originalPriceCop > p.priceCop);
       const description =
         (p.description || '').trim() ||
-        `${p.name} ${p.colorway ? `(${p.colorway}) ` : ''}disponible en tallas EUR 36 a 44. Envío gratis contraentrega a toda Colombia.`;
+        `${p.name} ${p.colorway ? `(${p.colorway}) ` : ''}disponible en tallas EUR 36 a 44. Envío gratis a toda Colombia.`;
       return [
         p.sku || p.id,
         p.name.slice(0, 150),

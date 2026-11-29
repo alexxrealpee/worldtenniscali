@@ -33,7 +33,7 @@ export function FreeShippingBanner({ thresholdCop, onShopNow }: FreeShippingBann
           {[
             { icon: Zap, label: 'Despacho 24–48 h' },
             { icon: MapPin, label: 'Guía de rastreo' },
-            { icon: PackageCheck, label: 'Pago contraentrega' },
+            { icon: PackageCheck, label: 'Paga en cuotas con Addi' },
           ].map(({ icon: Icon, label }) => (
             <li key={label} className="flex flex-col sm:flex-row items-center gap-1 sm:gap-2 text-center sm:text-left">
               <Icon className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />

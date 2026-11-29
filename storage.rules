@@ -13,7 +13,7 @@ service firebase.storage {
           request.auth.token.firebase.sign_in_provider == 'google.com') &&
         'email' in request.auth.token &&
         request.auth.token.email is string &&
-        request.auth.token.email.lower() in ['alexxrealpee@gmail.com', 'worldtenniscolombia@gmail.com'];
+        request.auth.token.email.lower() in ['alexxrealpee@gmail.com', 'worldtenniscolombia@gmail.com', 'toroluis0423@gmail.com'];
     }
 
     function isValidProductImage() {

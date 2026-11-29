@@ -1,3 +1,4 @@
+import { OrderShippingDialog } from './OrderShippingDialog';
 import { ADDI_FINAL_FAIL, AddiStatus, fetchAddiStatus } from '../lib/addi';
 import { enableSizesForGender } from '../utils/sizes';
 import { downloadMetaCatalogCsv } from '../utils/metaCatalog';
@@ -24,6 +25,7 @@ import {
   RefreshCw,
   Download,
   Ruler,
+  Truck,
   RotateCcw,
   Search,
   Settings,
@@ -274,6 +276,7 @@ export function AdminPanelView({
   // Modal de venta manual POS
   const [posModalOpen, setPosModalOpen] = useState(false);
   const [orderToDelete, setOrderToDelete] = useState<Order | null>(null);
+  const [shippingOrder, setShippingOrder] = useState<Order | null>(null);
 
   // Estado de los pagos con Addi (se consulta al servidor y se confirma el pedido si fue aprobado)
   const [addiStatuses, setAddiStatuses] = useState<Record<string, AddiStatus>>({});
@@ -1685,11 +1688,42 @@ export function AdminPanelView({
                           </div>
                         )}
 
-                        <div className="text-xs text-black font-medium">
-                          {order.items
-                            .map((i) => `${i.name} (${i.size} × ${i.quantity})`)
-                            .join(' / ')}
-                        </div>
+                        <ul className="flex flex-wrap gap-2 pt-1">
+                          {order.items.map((i, idx) => (
+                            <li
+                              key={`${i.id}-${i.size}-${idx}`}
+                              className="flex items-center gap-2 rounded-lg border border-[#E5E5E5] bg-white p-1.5 pr-3 max-w-full"
+                            >
+                              {i.image ? (
+                                <img
+                                  src={i.image}
+                                  alt={i.name}
+                                  loading="lazy"
+                                  className="h-12 w-12 rounded object-cover bg-[#F5F5F5] shrink-0"
+                                />
+                              ) : (
+                                <span className="h-12 w-12 rounded bg-[#F5F5F5] shrink-0" />
+                              )}
+                              <span className="min-w-0 text-xs leading-snug">
+                                <span className="block font-semibold text-black truncate max-w-[180px] sm:max-w-[240px]">
+                                  {i.name}
+                                </span>
+                                <span className="text-[#5E5E5E]">
+                                  {i.size} · x{i.quantity}
+                                </span>
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+
+                        <button
+                          type="button"
+                          onClick={() => setShippingOrder(order)}
+                          className="mt-1 h-9 px-3 rounded-lg border border-black bg-white text-black text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#00FF00] cursor-pointer"
+                        >
+                          <Truck className="w-3.5 h-3.5" />
+                          Ver datos de envío
+                        </button>
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3 shrink-0">
@@ -2715,6 +2749,13 @@ export function AdminPanelView({
       )}
 
       {/* ==================== MODAL VENTA POS GRANADA ==================== */}
+      {shippingOrder && (
+        <OrderShippingDialog
+          order={orders.find((o) => o.id === shippingOrder.id) ?? shippingOrder}
+          onClose={() => setShippingOrder(null)}
+        />
+      )}
+
       {sizesBulkOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"

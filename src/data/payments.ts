@@ -28,13 +28,6 @@ export const PAYMENT_ACCOUNTS: PaymentAccount[] = [
     number: '3159981564',
     holder: 'Sebastián Amaya Ospina',
   },
-  {
-    method: 'Efecty o Supergiros',
-    detail: 'Giro a nombre de',
-    number: '1144090770',
-    holder: 'Sebastián Amaya',
-    holderId: 'Cédula 1.144.090.770',
-  },
 ];
 
 export const PAYMENT_METHOD_LABELS: Record<string, string> = {

@@ -28,7 +28,7 @@ const TRUST_PILLARS = [
     icon: CreditCard,
     title: 'Pagos Seguros',
     description:
-      'Aceptamos PSE, Tarjetas de Crédito, Nequi, Daviplata y opciones de pago contraentrega autorizadas.',
+      'Paga por transferencia Bancolombia o Davivienda, Nequi o en cuotas con Addi.',
   },
 ];
 

@@ -91,7 +91,7 @@ export function FlagshipEditorial({
             </h2>
 
             <p className="text-sm sm:text-base text-[#333333] leading-relaxed mb-6">
-              Somos una tienda virtual de la ciudad de Cali con 9 años en el mercado, cumpliendo con envíos contraentrega a toda Colombia.
+              Somos una tienda virtual de la ciudad de Cali con 9 años en el mercado, cumpliendo con envíos gratis a toda Colombia.
             </p>
 
             <div className="border-t border-[#E5E5E5] pt-5 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
@@ -108,8 +108,8 @@ export function FlagshipEditorial({
                   <Truck className="w-3.5 h-3.5 text-black" />
                   Envíos
                 </span>
-                <p className="font-semibold text-black">Contraentrega a toda Colombia</p>
-                <p className="text-[#707070]">Pagas cuando recibes</p>
+                <p className="font-semibold text-black">Gratis a toda Colombia</p>
+                <p className="text-[#707070]">Paga por transferencia, Nequi o Addi</p>
               </div>
             </div>
           </div>

@@ -30,7 +30,7 @@ const TICKER_ITEMS = [
   { text: 'CALI FLAGSHIP STORE · ENVÍOS NACIONALES 24-48H', accent: true },
   { text: 'GARANTÍA DE AUTENTICIDAD CERTIFICADA 100%', accent: false },
   { text: 'NUEVO DROP LIMITADO DISPONIBLE', accent: true },
-  { text: 'PAGO CONTRAENTREGA', accent: false },
+  { text: 'PAGA EN CUOTAS CON ADDI', accent: false },
 ];
 
 export function HeaderChrome({

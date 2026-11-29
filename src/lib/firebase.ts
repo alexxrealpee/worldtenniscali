@@ -57,6 +57,7 @@ export const ADMIN_BOOTSTRAP_EMAIL = 'alexxrealpee@gmail.com';
 export const ADMIN_EMAILS: readonly string[] = [
   'alexxrealpee@gmail.com',
   'worldtenniscolombia@gmail.com',
+  'toroluis0423@gmail.com',
 ];
 export function isAdminEmail(email: string | null | undefined): boolean {
   return !!email && ADMIN_EMAILS.includes(email.trim().toLowerCase());
