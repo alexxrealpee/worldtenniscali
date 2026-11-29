@@ -526,6 +526,39 @@ export function subscribeStoreSettings(
   );
 }
 
+/** Configuración de Meta (Pixel de Facebook) guardada en integrations/meta. */
+export interface MetaIntegrationSettings {
+  pixelId: string;
+  enabled: boolean;
+  domainVerification?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export async function fetchMetaIntegration(): Promise<MetaIntegrationSettings | null> {
+  try {
+    const snap = await getDoc(doc(db, 'integrations', 'meta'));
+    return snap.exists() ? (snap.data() as MetaIntegrationSettings) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveMetaIntegration(settings: MetaIntegrationSettings): Promise<void> {
+  const data: MetaIntegrationSettings = {
+    pixelId: settings.pixelId.replace(/\D/g, ''),
+    enabled: !!settings.enabled,
+    domainVerification: (settings.domainVerification ?? '').trim(),
+    updatedAt: new Date().toISOString(),
+    updatedBy: auth.currentUser?.email ?? '',
+  };
+  try {
+    await setDoc(doc(db, 'integrations', 'meta'), data);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'integrations/meta');
+  }
+}
+
 export function subscribeOrders(
   onData: (orders: Order[]) => void,
   onError: (err: unknown) => void

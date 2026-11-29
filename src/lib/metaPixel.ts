@@ -17,11 +17,34 @@ declare global {
 }
 
 let initialized = false;
+let activePixelId = '';
+let scriptStatus: 'idle' | 'loading' | 'loaded' | 'blocked' = 'idle';
 
-/** Carga el Pixel de Meta (código oficial) una sola vez. Sin ID configurado no hace nada. */
-export function initMetaPixel(): void {
-  if (initialized || !META_PIXEL_ID || typeof window === 'undefined') return;
+export function getMetaPixelStatus() {
+  return { initialized, pixelId: activePixelId, scriptStatus };
+}
+
+/** Etiqueta de verificación de dominio de Meta (además se recomienda verificar por DNS). */
+export function applyMetaDomainVerification(code?: string) {
+  if (typeof document === 'undefined' || !code) return;
+  let tag = document.querySelector('meta[name="facebook-domain-verification"]') as HTMLMetaElement | null;
+  if (!tag) {
+    tag = document.createElement('meta');
+    tag.name = 'facebook-domain-verification';
+    document.head.appendChild(tag);
+  }
+  tag.content = code;
+}
+
+/**
+ * Carga el Pixel de Meta (código oficial) una sola vez.
+ * Usa el ID configurado en el panel (o el de VITE_META_PIXEL_ID). Sin ID no hace nada.
+ */
+export function initMetaPixel(pixelIdFromSettings?: string): void {
+  const pixelId = (pixelIdFromSettings || META_PIXEL_ID || '').replace(/\D/g, '');
+  if (initialized || !pixelId || typeof window === 'undefined') return;
   initialized = true;
+  activePixelId = pixelId;
   if (!window.fbq) {
     const fbq: Fbq = function (...args: unknown[]) {
       if (fbq.callMethod) fbq.callMethod(...args);
@@ -36,9 +59,16 @@ export function initMetaPixel(): void {
     const script = document.createElement('script');
     script.async = true;
     script.src = 'https://connect.facebook.net/en_US/fbevents.js';
+    scriptStatus = 'loading';
+    script.onload = () => {
+      scriptStatus = 'loaded';
+    };
+    script.onerror = () => {
+      scriptStatus = 'blocked';
+    };
     document.head.appendChild(script);
   }
-  window.fbq!('init', META_PIXEL_ID);
+  window.fbq!('init', pixelId);
   window.fbq!('track', 'PageView');
 }
 
@@ -102,4 +132,6 @@ export const metaEvents = {
     ),
   search: (query: string) => track('Search', { search_string: query }),
   contact: () => track('Contact'),
+  /** Evento de prueba desde el panel (aparece en "Probar eventos" del Administrador de eventos). */
+  test: () => track('PageView'),
 };

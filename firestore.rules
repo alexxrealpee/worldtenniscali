@@ -176,6 +176,20 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Integraciones públicas (Pixel de Meta): lectura pública, escritura solo admin
+    match /integrations/{integrationId} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isAdmin() && integrationId == 'meta' &&
+        incoming().keys().hasOnly(['pixelId', 'enabled', 'domainVerification', 'updatedAt', 'updatedBy']) &&
+        incoming().pixelId is string && incoming().pixelId.matches('^[0-9]{0,20}$') &&
+        incoming().enabled is bool &&
+        (!('domainVerification' in incoming()) || (incoming().domainVerification is string && incoming().domainVerification.matches('^[A-Za-z0-9_-]{0,64}$'))) &&
+        (!('updatedAt' in incoming()) || (incoming().updatedAt is string && incoming().updatedAt.size() <= 40)) &&
+        (!('updatedBy' in incoming()) || (incoming().updatedBy is string && incoming().updatedBy.size() <= 120));
+      allow delete: if false;
+    }
+
     // Pedidos con aislamiento estricto de PII
     match /orders/{orderId} {
       allow get: if isValidId(orderId) && (isAdmin() || (isSignedIn() && existing().get('userId', '') == request.auth.uid));

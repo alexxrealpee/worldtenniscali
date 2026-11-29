@@ -1,4 +1,5 @@
 import { OrderShippingDialog } from './OrderShippingDialog';
+import { MetaIntegrationPanel } from './MetaIntegrationPanel';
 import { ADDI_FINAL_FAIL, AddiStatus, fetchAddiStatus } from '../lib/addi';
 import { enableSizesForGender } from '../utils/sizes';
 import { downloadMetaCatalogCsv } from '../utils/metaCatalog';
@@ -18,6 +19,7 @@ import {
   Layers,
   LayoutDashboard,
   LogOut,
+  Megaphone,
   Mail,
   Package,
   Pencil,
@@ -66,7 +68,7 @@ import { ImageOptimizerDialog } from './ImageOptimizerDialog';
 import { ProductImportDialog } from './ProductImportDialog';
 import { ResilientImage } from './ResilientImage';
 
-export type AdminSection = 'resumen' | 'productos' | 'pedidos' | 'reservas' | 'configuracion';
+export type AdminSection = 'resumen' | 'productos' | 'pedidos' | 'reservas' | 'meta' | 'configuracion';
 
 interface AdminPanelViewProps {
   products: Sneaker[];
@@ -167,6 +169,7 @@ const SECTION_LABELS: Record<AdminSection, string> = {
   productos: 'Productos e Inventario',
   pedidos: 'Pedidos y Ventas',
   reservas: 'Reservas Granada',
+  meta: 'Meta · Pixel y Catálogo',
   configuracion: 'Configuración Tienda',
 };
 
@@ -693,6 +696,7 @@ export function AdminPanelView({
     { id: 'productos', label: 'Inventario', icon: Layers, count: products.length },
     { id: 'pedidos', label: 'Pedidos', icon: Package, count: orders.length },
     { id: 'reservas', label: 'Reservas', icon: CalendarCheck, count: reservations.length },
+    { id: 'meta', label: 'Meta / Pixel', icon: Megaphone },
     { id: 'configuracion', label: 'Configuración', icon: Settings },
   ];
 
@@ -1847,6 +1851,8 @@ export function AdminPanelView({
               )}
             </div>
           )}
+
+          {section === 'meta' && <MetaIntegrationPanel products={products} />}
 
           {/* ==================== 5. CONFIGURACIÓN TIENDA ==================== */}
           {section === 'configuracion' && (

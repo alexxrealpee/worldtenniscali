@@ -10,3 +10,4 @@ coverage/
 # Addi: credenciales y datos del servidor
 public/api/addi/config.php
 public/api/addi/data/*.json
+public/api/meta/data/*.csv

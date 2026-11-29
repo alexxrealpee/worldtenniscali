@@ -1,5 +1,5 @@
 import { AddiReturnNotice } from './components/AddiReturnNotice';
-import { initMetaPixel, metaEvents } from './lib/metaPixel';
+import { applyMetaDomainVerification, initMetaPixel, metaEvents } from './lib/metaPixel';
 import { enableSizesForGender, normalizeAllSizes, normalizeProductSizes } from './utils/sizes';
 import { withStorePromo } from './utils/storePromo';
 import { WhatsAppFloatingButton } from './components/WhatsAppButton';
@@ -44,6 +44,7 @@ import {
   getCustomerProfileFromFirestore,
   saveCustomerProfileToFirestore,
   saveOrderToFirestore,
+  fetchMetaIntegration,
   deleteOrderFromFirestore,
   saveProductToFirestore,
   saveReservationToFirestore,
@@ -524,7 +525,17 @@ export default function App() {
 
   // ---------- Meta Pixel (Facebook / Instagram) ----------
   useEffect(() => {
-    initMetaPixel();
+    // El ID del Pixel se configura en el panel (Firestore: integrations/meta)
+    let cancelled = false;
+    fetchMetaIntegration().then((meta) => {
+      if (cancelled) return;
+      if (meta?.domainVerification) applyMetaDomainVerification(meta.domainVerification);
+      if (meta && !meta.enabled) return;
+      initMetaPixel(meta?.pixelId);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Vista de página en cada cambio de sección (la primera la envía el Pixel al iniciar)
