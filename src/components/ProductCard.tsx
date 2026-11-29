@@ -21,7 +21,8 @@ export function ProductCard({
   onSelectSneaker,
   onQuickAdd,
 }: ProductCardProps) {
-  const displaySizes = sneaker.sizes.slice(0, 4);
+  const inStockSizes = sneaker.sizes.filter((s) => s.inStock);
+  const displaySizes = (inStockSizes.length > 0 ? inStockSizes : sneaker.sizes).slice(0, 4);
   const firstInStock = displaySizes.find((s) => s.inStock)?.size ?? sneaker.sizes[0].size;
   const [selectedSize, setSelectedSize] = useState<UsSize>(firstInStock);
   const [addedFeedback, setAddedFeedback] = useState(false);
@@ -137,7 +138,7 @@ export function ProductCard({
       <div className="pt-2.5 mt-2 border-t border-[#F0EDEC] space-y-2">
         <div className="flex items-center justify-between gap-1">
           <span className="hidden sm:inline text-[9px] font-bold uppercase tracking-[0.06em] text-[#707070] whitespace-nowrap">
-            COL:
+            EUR:
           </span>
           <div className="w-full sm:w-auto grid grid-cols-4 sm:flex items-center gap-1">
             {displaySizes.map(({ size, colSize, inStock }) => {

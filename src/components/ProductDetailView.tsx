@@ -24,7 +24,7 @@ import { useState } from 'react';
 import { getProductImages, getProductThumb } from '../utils/productImages';
 import { colorLabelOf } from '../utils/colorVariants';
 import { Sneaker, UsSize } from '../types/store';
-import { formatCOP, formatCOPNumber, SIZE_CONVERSION } from '../utils/formatters';
+import { DEFAULT_SIZE_KEY, formatCOP, formatCOPNumber, SIZE_CONVERSION } from '../utils/formatters';
 import { ResilientImage } from './ResilientImage';
 
 interface ProductDetailViewProps {
@@ -58,7 +58,7 @@ export function ProductDetailView({
   onOpenBag,
   onOpenOrders,
 }: ProductDetailViewProps) {
-  const firstAvailable = sneaker.sizes.find((s) => s.inStock)?.size ?? 'US 9';
+  const firstAvailable = sneaker.sizes.find((s) => s.inStock)?.size ?? DEFAULT_SIZE_KEY;
   const [selectedSize, setSelectedSize] = useState<UsSize>(firstAvailable);
   // Colores reales: este producto y el mismo modelo en otros colores
   const variants = colorVariants && colorVariants.length > 0 ? colorVariants : [sneaker];
@@ -72,7 +72,7 @@ export function ProductDetailView({
   const [openAccordion, setOpenAccordion] = useState<'vision' | 'specs' | 'sizes' | 'shipping' | null>('specs');
 
   const selectedSizeObj = sneaker.sizes.find((s) => s.size === selectedSize);
-  const colNumber = selectedSizeObj?.colSize ?? SIZE_CONVERSION[selectedSize].eu;
+  const colNumber = selectedSizeObj?.colSize ?? SIZE_CONVERSION[selectedSize]?.eu ?? selectedSize.replace(/^\D+/, '');
   const installmentCop = Math.round(sneaker.priceCop / 3);
 
   // Si el producto tiene varias fotos reales, la galería las muestra;
@@ -399,14 +399,12 @@ export function ProductDetailView({
               </div>
             ) : null}
 
-            {/* Tallaje Nacional (COL) */}
+            {/* Tallas (EUR) */}
             <div>
               <div className="flex items-center justify-between mb-2.5">
                 <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-black">
-                  TALLAJE NACIONAL:{' '}
-                  <span className="font-mono">
-                    {colNumber} COL ({selectedSize.replace('US ', '')} US)
-                  </span>
+                  TALLA:{' '}
+                  <span className="font-mono">EUR {colNumber}</span>
                 </span>
                 <button
                   type="button"
@@ -418,7 +416,7 @@ export function ProductDetailView({
                 </button>
               </div>
 
-              <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+              <div className="grid grid-cols-5 sm:grid-cols-9 gap-1.5 sm:gap-2">
                 {[...sneaker.sizes]
                   .sort((a, b) => Number(a.colSize) - Number(b.colSize))
                   .map(({ size, colSize, inStock }) => {
@@ -429,7 +427,7 @@ export function ProductDetailView({
                       type="button"
                       disabled={!inStock}
                       onClick={() => setSelectedSize(size)}
-                      aria-label={`Talla ${colSize} COL${inStock ? '' : ' agotada'}`}
+                      aria-label={`Talla EUR ${colSize}${inStock ? '' : ' agotada'}`}
                       className={`h-12 rounded-lg border-[1.5px] flex flex-col items-center justify-center transition-all duration-150 ${
                         !inStock
                           ? 'border-[#E5E5E5] bg-[#F5F5F5] text-[#A0A0A0] size-oos cursor-not-allowed'
@@ -438,11 +436,11 @@ export function ProductDetailView({
                             : 'border-[#E5E5E5] bg-white text-black hover:border-black cursor-pointer'
                       }`}
                     >
-                      <span className="font-display text-sm font-bold leading-none">
-                        {colSize}
+                      <span className="text-[9px] font-bold uppercase tracking-wider opacity-70 leading-none">
+                        EUR
                       </span>
-                      <span className="text-[9px] font-bold uppercase tracking-wider opacity-70 mt-0.5">
-                        COL
+                      <span className="font-display text-sm font-bold leading-none mt-1">
+                        {colSize}
                       </span>
                     </button>
                   );
@@ -469,7 +467,7 @@ export function ProductDetailView({
                 {addedFeedback ? (
                   <>
                     <Check className="w-4 h-4" />
-                    <span>Agregada {colNumber} COL</span>
+                    <span>Agregada EUR {colNumber}</span>
                   </>
                 ) : (
                   <>
@@ -648,7 +646,7 @@ export function ProductDetailView({
 
           <div className="flex md:grid md:grid-cols-3 gap-3 md:gap-4 overflow-x-auto md:overflow-visible snap-x snap-mandatory -mx-4 px-4 sm:mx-0 sm:px-0 scroll-px-4 pb-2 md:pb-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {relatedSneakers.map((item) => {
-              const firstSize = item.sizes.find((s) => s.inStock)?.size ?? 'US 9';
+              const firstSize = item.sizes.find((s) => s.inStock)?.size ?? DEFAULT_SIZE_KEY;
               return (
                 <article
                   key={item.id}
@@ -711,7 +709,7 @@ export function ProductDetailView({
       <div className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t-[1.5px] border-black px-4 py-2.5 flex items-center justify-between gap-3">
         <div>
           <span className="block text-[9px] font-bold uppercase tracking-[0.08em] text-[#707070]">
-            ● TALLA: {colNumber} COL
+            ● TALLA: EUR {colNumber}
           </span>
           <span className="font-display text-lg font-bold tabular-nums text-black">
             {formatCOPNumber(sneaker.priceCop)}

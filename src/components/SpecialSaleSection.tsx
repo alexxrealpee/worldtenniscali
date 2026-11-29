@@ -55,7 +55,7 @@ export function SpecialSaleSection({
         <div className="flex md:grid md:grid-cols-3 gap-3 md:gap-6 overflow-x-auto md:overflow-visible snap-x snap-mandatory -mx-4 px-4 sm:mx-0 sm:px-0 pb-2 md:pb-0 scroll-px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {saleSneakers.map((sneaker) => {
             const availableSizes = sneaker.sizes.filter((s) => s.inStock);
-            const firstAvailable = availableSizes[0]?.size ?? 'US 9';
+            const firstAvailable = availableSizes[0]?.size ?? 'EUR 41';
             const colList = availableSizes
               .slice(0, 4)
               .map((s) => s.colSize)

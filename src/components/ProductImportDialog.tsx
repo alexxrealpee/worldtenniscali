@@ -157,7 +157,7 @@ export function ProductImportDialog({ products, onImport, onClose }: ProductImpo
             <p className="text-[#5E5E5E] leading-relaxed">
               Una fila por producto. Obligatorios: <b>sku</b>, <b>nombre</b> y <b>precio</b>. Si un SKU ya
               existe en el catálogo, esa fila lo <b>actualiza</b>. Fotos: hasta 3 enlaces por producto
-              (<b>foto1</b> es la principal). Tallas: tallas COL disponibles separadas por coma, p. ej.{' '}
+              (<b>foto1</b> es la principal). Tallas: tallas EUR disponibles (36 a 44) separadas por coma, p. ej.{' '}
               <code className="font-mono">38,39,40,41.5</code> (vacío = todas disponibles).
             </p>
             <p className="text-[10px] font-mono text-[#707070] break-words">

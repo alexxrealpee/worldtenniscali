@@ -579,7 +579,7 @@ function sanitizeSneakerForFirestore(product: Sneaker): Record<string, unknown> 
   const safeSizes =
     Array.isArray(product.sizes) && product.sizes.length > 0
       ? product.sizes.slice(0, 20).map((s) => ({ ...s }))
-      : [{ size: 'US 9', colSize: '41', inStock: true }];
+      : [{ size: 'EUR 41', colSize: '41', inStock: true }];
   const safeSpecs = Array.isArray(product.specs)
     ? product.specs.slice(0, 20).map((sp) => ({ ...sp }))
     : [];

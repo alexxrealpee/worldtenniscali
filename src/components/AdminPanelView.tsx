@@ -1,3 +1,4 @@
+import { defaultSizeCurve } from '../utils/sizes';
 import { PAYMENT_METHOD_LABELS, needsPaymentProof } from '../data/payments';
 import {
   AlertTriangle,
@@ -137,16 +138,7 @@ const CATEGORIES: SneakerCategory[] = [
   'Archivo',
 ];
 
-const DEFAULT_SIZE_TEMPLATE: SizeAvailability[] = [
-  { size: 'US 7', colSize: '38', inStock: true },
-  { size: 'US 8', colSize: '39', inStock: true },
-  { size: 'US 8.5', colSize: '40', inStock: true },
-  { size: 'US 9', colSize: '41', inStock: true },
-  { size: 'US 9.5', colSize: '41.5', inStock: true },
-  { size: 'US 10', colSize: '42', inStock: true },
-  { size: 'US 11', colSize: '43', inStock: true },
-  { size: 'US 12', colSize: '44', inStock: false },
-];
+const DEFAULT_SIZE_TEMPLATE: SizeAvailability[] = defaultSizeCurve(true);
 
 const SECTION_LABELS: Record<AdminSection, string> = {
   resumen: 'Resumen',
@@ -285,7 +277,7 @@ export function AdminPanelView({
   const [posPhone, setPosPhone] = useState('');
   const [posCity, setPosCity] = useState('Cali');
   const [posProductId, setPosProductId] = useState(products[0]?.id ?? '');
-  const [posSize, setPosSize] = useState<UsSize>('US 9');
+  const [posSize, setPosSize] = useState<UsSize>('EUR 41');
   const [posPayment, setPosPayment] = useState<PaymentMethod>('transferencia');
   const [posDelivery, setPosDelivery] = useState<DeliveryMethod>('granada-pickup');
 
@@ -856,7 +848,7 @@ export function AdminPanelView({
 
                 <div className="bg-white border border-[#E5E5E5] rounded-xl p-5">
                   <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#707070] block mb-2">
-                    Disponibilidad Tallas COL
+                    Disponibilidad Tallas EUR
                   </span>
                   <div className="font-display text-2xl font-bold text-black font-mono tabular-nums">
                     {kpis.availableSizeSlots} / {kpis.totalSizeSlots}
@@ -966,7 +958,7 @@ export function AdminPanelView({
                               <div className="min-w-0">
                                 <p className="font-semibold text-black truncate">{p.name}</p>
                                 <p className="text-[11px] text-[#707070] font-mono">
-                                  Agotadas COL: {oosSizes}
+                                  Agotadas EUR: {oosSizes}
                                 </p>
                               </div>
                               <button
@@ -1237,7 +1229,7 @@ export function AdminPanelView({
                         <tr className="border-b border-[#E5E5E5] text-[#707070] uppercase text-[10px]">
                           <th className="py-2.5 pr-3 font-bold">Silueta / SKU</th>
                           <th className="py-2.5 px-3 font-bold">Categoría</th>
-                          <th className="py-2.5 px-3 font-bold">Stock Rápido Tallas COL (Clic para alternar)</th>
+                          <th className="py-2.5 px-3 font-bold">Stock Rápido Tallas EUR (Clic para alternar)</th>
                           <th className="py-2.5 px-3 font-bold text-right">Precio COP</th>
                           <th className="py-2.5 pl-3 font-bold text-right">Acciones</th>
                         </tr>
@@ -1291,7 +1283,7 @@ export function AdminPanelView({
                                     key={sz.size}
                                     type="button"
                                     onClick={() => onToggleProductSize(product.id, sz.colSize)}
-                                    title={`${sz.colSize} COL (${sz.size}): ${sz.inStock ? 'En stock' : 'Agotado'}`}
+                                    title={`EUR ${sz.colSize}: ${sz.inStock ? 'En stock' : 'Agotado'}`}
                                     className={`h-7 min-w-[32px] px-1.5 rounded border font-mono text-[10px] font-bold transition-colors cursor-pointer ${
                                       sz.inStock
                                         ? 'border-black bg-[#00FF00]/25 text-black hover:bg-[#00FF00]'
@@ -1412,7 +1404,7 @@ export function AdminPanelView({
 
                         <div>
                           <span className="block text-[10px] font-bold uppercase text-[#707070] mb-1.5">
-                            Tallas COL (toca para alternar stock)
+                            Tallas EUR (toca para alternar stock)
                           </span>
                           <div className="flex flex-wrap gap-1.5">
                             {product.sizes.map((sz) => (
@@ -2538,7 +2530,7 @@ export function AdminPanelView({
               {/* Tallas disponibles */}
               <div>
                 <label className="block font-bold uppercase tracking-[0.06em] mb-2">
-                  Curva de Tallas COL Disponibles
+                  Curva de Tallas EUR Disponibles
                 </label>
                 <div className="flex flex-wrap gap-2">
                   {editingProduct.sizes.map((sz, idx) => (
@@ -2708,7 +2700,7 @@ export function AdminPanelView({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold uppercase tracking-[0.06em] mb-1">
-                    Talla (COL / US)
+                    Talla (EUR)
                   </label>
                   <select
                     value={posSize}
@@ -2717,7 +2709,7 @@ export function AdminPanelView({
                   >
                     {(Object.keys(SIZE_CONVERSION) as UsSize[]).map((us) => (
                       <option key={us} value={us}>
-                        {SIZE_CONVERSION[us].eu} COL ({us})
+                        EUR {SIZE_CONVERSION[us].eu}
                       </option>
                     ))}
                   </select>

@@ -1,3 +1,4 @@
+import { EUR_SIZES, sizeKey } from './sizes';
 import { SizeAvailability, Sneaker, SneakerCategory, UsSize } from '../types/store';
 import { SIZE_CONVERSION } from './formatters';
 import { MAX_PRODUCT_IMAGES } from './productImages';
@@ -37,7 +38,6 @@ const BADGES: NonNullable<Sneaker['badge']>[] = [
   'SOLO 3 PARES',
   'ARCHIVO',
 ];
-const US_SIZES = Object.keys(SIZE_CONVERSION) as UsSize[];
 
 export interface ParsedProductRow {
   rowNumber: number;
@@ -220,7 +220,7 @@ function buildSizes(value: string, warnings: string[]): SizeAvailability[] {
     .split(/[,|/\s]+/)
     .map((s) => s.trim().replace(',', '.'))
     .filter(Boolean);
-  const all = US_SIZES.map((us) => ({ size: us, colSize: SIZE_CONVERSION[us].eu }));
+  const all = EUR_SIZES.map((eur) => ({ size: sizeKey(eur), colSize: eur as string }));
   if (requested.length === 0) {
     return all.map((s) => ({ ...s, inStock: true }));
   }

@@ -14,6 +14,7 @@ const HERO_IMAGE = '/hero/hero-principal.webp';
 const REGULAR = formatCOPNumber(STORE_REGULAR_PRICE_COP);
 const PROMO = formatCOPNumber(STORE_PROMO_PRICE_COP);
 const OFF = STORE_PROMO_DISCOUNT_PERCENT;
+const SAVINGS = formatCOPNumber(STORE_REGULAR_PRICE_COP - STORE_PROMO_PRICE_COP);
 
 interface HeroDropProps {
   featuredSneaker: Sneaker;
@@ -22,7 +23,7 @@ interface HeroDropProps {
   onShopGender: (gender: 'Hombre' | 'Mujer') => void;
 }
 
-/** Bloque de la gran oferta: antes $250.000, ahora $150.000. */
+/** Bloque de la oferta: la mayoría de la tienda pasó de $250.000 a $150.000. */
 function PromoBlock({ dark = false }: { dark?: boolean }) {
   return (
     <div
@@ -32,20 +33,26 @@ function PromoBlock({ dark = false }: { dark?: boolean }) {
     >
       <div className="min-w-0">
         <span
-          className={`block text-[10px] font-display font-bold uppercase tracking-[0.1em] ${
-            dark ? 'text-[#00FF00]' : 'text-[#ba1a1a]'
-          }`}
+          className={`block text-[11px] sm:text-xs font-semibold ${dark ? 'text-white/80' : 'text-[#333333]'}`}
         >
-          Gran oferta · Todos los productos
+          La mayoría de la tienda pasó de
         </span>
-        <div className="flex flex-wrap items-baseline gap-x-2.5 mt-0.5">
+        <div className="flex flex-wrap items-baseline gap-x-2 mt-0.5">
           <span className={`font-mono text-sm sm:text-base line-through tabular-nums ${dark ? 'text-white/55' : 'text-[#707070]'}`}>
-            Antes {REGULAR}
+            {REGULAR}
           </span>
+          <span className={`text-sm font-semibold ${dark ? 'text-white/80' : 'text-[#333333]'}`}>a</span>
           <span className={`font-display text-2xl sm:text-3xl font-bold tabular-nums tracking-[-0.02em] ${dark ? 'text-white' : 'text-[#ba1a1a]'}`}>
-            Ahora {PROMO}
+            {PROMO}
           </span>
         </div>
+        <span
+          className={`block mt-1 text-[10px] font-display font-bold uppercase tracking-[0.08em] ${
+            dark ? 'text-[#00FF00]' : 'text-[#026e00]'
+          }`}
+        >
+          Ahorra {SAVINGS} por par en cientos de referencias
+        </span>
       </div>
       <span className="shrink-0 bg-[#ba1a1a] text-white font-display text-sm sm:text-base font-bold px-2.5 py-1.5 rounded-lg tabular-nums">
         -{OFF}%
@@ -69,7 +76,7 @@ export function HeroDrop({ featuredSneaker, onShopAll, onShopGender }: HeroDropP
           <div className="relative z-10">
             <div className="flex items-center justify-between gap-2 mb-4">
               <span className="inline-block bg-[#00FF00] text-black font-display text-[9px] font-bold uppercase tracking-[0.1em] px-2.5 py-1 rounded-full">
-                GRAN OFERTA -{OFF}%
+                PRECIOS LOCOS · HASTA -{OFF}%
               </span>
               <span className="text-[10px] font-mono font-bold uppercase tracking-[0.08em] text-white/65">
                 FW 2026 · COL
@@ -168,7 +175,7 @@ export function HeroDrop({ featuredSneaker, onShopAll, onShopGender }: HeroDropP
         {/* Columna Izquierda */}
         <div className="col-span-6 flex flex-col items-start">
           <span className="inline-block bg-[#00FF00] text-black font-display text-[10px] font-bold uppercase tracking-[0.1em] px-3 py-1.5 rounded mb-4">
-            GRAN OFERTA · -{OFF}% EN TODA LA TIENDA
+            TEMPORADA DE PRECIOS LOCOS · HASTA -{OFF}%
           </span>
 
           <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#707070] mb-3">
@@ -281,7 +288,7 @@ export function HeroDrop({ featuredSneaker, onShopAll, onShopGender }: HeroDropP
 
             <div className="absolute bottom-4 right-4 bg-white/95 border border-black/15 rounded-lg px-4 py-3.5 max-w-[235px] brutalist-shadow">
               <span className="block text-[9px] font-bold uppercase tracking-[0.1em] text-[#707070]">
-                TODA LA TIENDA
+                MODELOS EN OFERTA
               </span>
               <span className="block font-mono text-sm tabular-nums text-[#707070] line-through mt-0.5">
                 {REGULAR}

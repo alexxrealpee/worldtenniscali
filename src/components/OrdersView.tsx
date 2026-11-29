@@ -76,7 +76,7 @@ export function OrdersView({
               Gestión de Tienda · WORLDTENNISCALI
             </h2>
             <p className="text-xs text-white/75 mt-1">
-              Sesión activa como <strong className="text-[#00FF00]">{firebaseUser?.email}</strong>. Administra catálogo, precios, tallas COL y pedidos de clientes.
+              Sesión activa como <strong className="text-[#00FF00]">{firebaseUser?.email}</strong>. Administra catálogo, precios, tallas y pedidos de clientes.
             </p>
           </div>
 

@@ -10,7 +10,7 @@ interface FlagshipEditorialProps {
   onCreateReservation: (reservation: DropReservation) => void;
 }
 
-const SIZES: UsSize[] = ['US 7', 'US 8', 'US 8.5', 'US 9', 'US 9.5', 'US 10', 'US 11', 'US 12'];
+const SIZES: UsSize[] = ['EUR 36', 'EUR 37', 'EUR 38', 'EUR 39', 'EUR 40', 'EUR 41', 'EUR 42', 'EUR 43', 'EUR 44'];
 
 export function FlagshipEditorial({
   customerProfile = null,
@@ -20,7 +20,7 @@ export function FlagshipEditorial({
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [preferredSize, setPreferredSize] = useState<UsSize>('US 9');
+  const [preferredSize, setPreferredSize] = useState<UsSize>('EUR 41');
   const [visitType, setVisitType] = useState<'Sorteo de Drop' | 'Prueba Privada en Tienda'>(
     'Sorteo de Drop'
   );

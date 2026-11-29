@@ -2,7 +2,8 @@ export type SneakerCategory = 'Drop Limitado' | 'Running' | 'Baloncesto' | 'Trai
 
 export type GenderFilter = 'Todos' | 'Hombre' | 'Mujer' | 'Unisex';
 
-export type UsSize = 'US 7' | 'US 8' | 'US 8.5' | 'US 9' | 'US 9.5' | 'US 10' | 'US 11' | 'US 12';
+/** Clave de talla, p. ej. 'EUR 41' (pedidos antiguos pueden tener 'US 9'). */
+export type UsSize = string;
 
 export interface SizeAvailability {
   size: UsSize;

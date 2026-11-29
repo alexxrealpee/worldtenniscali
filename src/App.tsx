@@ -1,3 +1,4 @@
+import { normalizeAllSizes, normalizeProductSizes } from './utils/sizes';
 import { withStorePromo } from './utils/storePromo';
 import { WhatsAppFloatingButton } from './components/WhatsAppButton';
 /**
@@ -7,7 +8,7 @@ import { WhatsAppFloatingButton } from './components/WhatsAppButton';
 
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { ArrowRight, Check } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdminAuthGate } from './components/AdminAuthGate';
 import { AdminPanelView, AdminSection } from './components/AdminPanelView';
 import { CartDrawer } from './components/CartDrawer';
@@ -123,12 +124,18 @@ export default function App() {
   );
   const [selectedSneaker, setSelectedSneaker] = useState<Sneaker>(HERO_SNEAKER);
 
-  const [products, setProducts] = useState<Sneaker[]>(() => {
+  const [products, setProductsState] = useState<Sneaker[]>(() => {
     const stored = loadStorage<Sneaker[]>('wtc_products_v1', SNEAKERS);
     const storedIds = new Set(stored.map((p) => p.id));
     const missingHero = SNEAKERS.filter((p) => p.id === HERO_SNEAKER.id && !storedIds.has(p.id));
-    return missingHero.length > 0 ? [...stored, ...missingHero] : stored;
+    return normalizeAllSizes(missingHero.length > 0 ? [...stored, ...missingHero] : stored);
   });
+  // Todas las tallas se manejan como EUR 36–44 (los datos antiguos se convierten al cargarlos)
+  const setProducts = useCallback(
+    (next: Sneaker[] | ((prev: Sneaker[]) => Sneaker[])) =>
+      setProductsState((prev) => normalizeAllSizes(typeof next === 'function' ? next(prev) : next)),
+    []
+  );
   const [storeSettings, setStoreSettings] = useState<StoreSettings>(() =>
     loadStorage('wtc_settings_v2', DEFAULT_STORE_SETTINGS)
   );
@@ -722,7 +729,7 @@ export default function App() {
       isNew ? [product, ...prev] : prev.map((p) => (p.id === product.id ? product : p))
     );
     if (selectedSneaker.id === product.id) {
-      setSelectedSneaker(withStorePromo(product));
+      setSelectedSneaker(withStorePromo(normalizeProductSizes(product)));
     }
     try {
       await saveProductToFirestore(product);

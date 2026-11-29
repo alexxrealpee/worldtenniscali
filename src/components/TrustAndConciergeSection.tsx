@@ -37,7 +37,7 @@ export function TrustAndConciergeSection({
 }: TrustAndConciergeSectionProps) {
   const [conciergeOpen, setConciergeOpen] = useState(false);
   const [modelName, setModelName] = useState('');
-  const [desiredSize, setDesiredSize] = useState('COL 41 (US 9)');
+  const [desiredSize, setDesiredSize] = useState('EUR 41');
   const [whatsapp, setWhatsapp] = useState('');
   const [submittedCode, setSubmittedCode] = useState<string | null>(null);
 
@@ -233,12 +233,15 @@ export function TrustAndConciergeSection({
                       onChange={(e) => setDesiredSize(e.target.value)}
                       className="w-full h-10 px-3 rounded border-[1.5px] border-black bg-white text-sm font-medium focus:outline-2 focus:outline-offset-2 focus:outline-[#00FF00]"
                     >
-                      <option value="COL 38 (US 7)">COL 38 (US 7)</option>
-                      <option value="COL 39 (US 8)">COL 39 (US 8)</option>
-                      <option value="COL 40 (US 8.5)">COL 40 (US 8.5)</option>
-                      <option value="COL 41 (US 9)">COL 41 (US 9)</option>
-                      <option value="COL 42 (US 10)">COL 42 (US 10)</option>
-                      <option value="COL 43 (US 11)">COL 43 (US 11)</option>
+                      <option value="EUR 36">EUR 36</option>
+                      <option value="EUR 37">EUR 37</option>
+                      <option value="EUR 38">EUR 38</option>
+                      <option value="EUR 39">EUR 39</option>
+                      <option value="EUR 40">EUR 40</option>
+                      <option value="EUR 41">EUR 41</option>
+                      <option value="EUR 42">EUR 42</option>
+                      <option value="EUR 43">EUR 43</option>
+                      <option value="EUR 44">EUR 44</option>
                     </select>
                   </div>
                   <div>

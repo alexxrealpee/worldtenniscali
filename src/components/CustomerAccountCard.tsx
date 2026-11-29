@@ -35,7 +35,7 @@ interface CustomerAccountCardProps {
 }
 
 
-const COL_SIZES = ['37', '38', '39', '40', '41', '42', '43', '44'];
+const COL_SIZES = ['36', '37', '38', '39', '40', '41', '42', '43', '44'];
 
 export function CustomerAccountCard({
   authReady,
@@ -275,7 +275,7 @@ export function CustomerAccountCard({
               </div>
               <div>
                 <label className="block font-bold uppercase tracking-[0.06em] mb-1">
-                  Talla Habitual (COL)
+                  Talla Habitual (EUR)
                 </label>
                 <select
                   value={editSize}
@@ -284,7 +284,7 @@ export function CustomerAccountCard({
                 >
                   {COL_SIZES.map((sz) => (
                     <option key={sz} value={sz}>
-                      COL {sz}
+                      EUR {sz}
                     </option>
                   ))}
                 </select>
@@ -345,7 +345,7 @@ export function CustomerAccountCard({
                 Talla Preferida
               </span>
               <span className="font-mono font-bold text-black">
-                COL {profile?.preferredColSize || '41'}
+                EUR {profile?.preferredColSize || '41'}
               </span>
             </div>
           </div>
@@ -385,7 +385,7 @@ export function CustomerAccountCard({
             </li>
             <li className="flex items-center gap-2">
               <span className="h-2 w-2 rounded-full bg-[#00FF00] shrink-0" />
-              <span>Guarda tu talla colombiana (COL) habitual</span>
+              <span>Guarda tu talla habitual (EUR)</span>
             </li>
           </ul>
         </div>
@@ -484,7 +484,7 @@ export function CustomerAccountCard({
                   />
                   <div>
                     <label className="block font-bold uppercase tracking-[0.06em] text-black mb-1">
-                      Talla COL
+                      Talla EUR
                     </label>
                     <select
                       value={preferredColSize}
@@ -493,7 +493,7 @@ export function CustomerAccountCard({
                     >
                       {COL_SIZES.map((sz) => (
                         <option key={sz} value={sz}>
-                          COL {sz}
+                          EUR {sz}
                         </option>
                       ))}
                     </select>

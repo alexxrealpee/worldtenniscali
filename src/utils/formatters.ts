@@ -14,16 +14,21 @@ export function formatCOPNumber(amount: number): string {
   return `$${formatted}`;
 }
 
-export const SIZE_CONVERSION: Record<UsSize, { eu: string; cm: string }> = {
-  'US 7': { eu: '38', cm: '25.0' },
-  'US 8': { eu: '39', cm: '26.0' },
-  'US 8.5': { eu: '40', cm: '26.5' },
-  'US 9': { eu: '41', cm: '27.0' },
-  'US 9.5': { eu: '41.5', cm: '27.5' },
-  'US 10': { eu: '42', cm: '28.0' },
-  'US 11': { eu: '43', cm: '29.0' },
-  'US 12': { eu: '44', cm: '30.0' },
+/** Tallas de la tienda: EUR 36 a EUR 44 (clave → número EUR y largo del pie en cm). */
+export const SIZE_CONVERSION: Record<string, { eu: string; cm: string }> = {
+  'EUR 36': { eu: '36', cm: '22.5' },
+  'EUR 37': { eu: '37', cm: '23.5' },
+  'EUR 38': { eu: '38', cm: '24' },
+  'EUR 39': { eu: '39', cm: '25' },
+  'EUR 40': { eu: '40', cm: '25' },
+  'EUR 41': { eu: '41', cm: '26' },
+  'EUR 42': { eu: '42', cm: '26.5' },
+  'EUR 43': { eu: '43', cm: '27' },
+  'EUR 44': { eu: '44', cm: '28' },
 };
+
+/** Talla por defecto cuando un producto no tiene ninguna disponible. */
+export const DEFAULT_SIZE_KEY = 'EUR 41';
 
 /** Monto mínimo para envío gratis. 0 = envío gratis en todos los pedidos. */
 export const FREE_SHIPPING_THRESHOLD_COP = 0;

@@ -15,7 +15,8 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
 import { GenderFilter, Sneaker, SneakerCategory, SortOption, UsSize } from '../types/store';
-import { formatCOPNumber, FREE_SHIPPING_THRESHOLD_COP, SIZE_CONVERSION } from '../utils/formatters';
+import { DEFAULT_SIZE_KEY, formatCOPNumber, FREE_SHIPPING_THRESHOLD_COP } from '../utils/formatters';
+import { EUR_SIZES } from '../utils/sizes';
 import { getProductThumb } from '../utils/productImages';
 import { ResilientImage } from './ResilientImage';
 
@@ -50,9 +51,7 @@ interface CatalogGalleryViewProps {
 }
 
 const CATEGORIES: SneakerCategory[] = ['Drop Limitado', 'Running', 'Baloncesto', 'Trail', 'Archivo'];
-const SIZE_TILES = (Object.keys(SIZE_CONVERSION) as UsSize[])
-  .map((us) => ({ us, col: SIZE_CONVERSION[us].eu }))
-  .sort((a, b) => Number(a.col) - Number(b.col));
+const SIZE_TILES = EUR_SIZES.map((eur) => ({ col: eur as string }));
 
 /** Familias de color reconocidas en el texto del colorway. */
 const COLOR_FAMILIES: { key: string; label: string; swatch: string; words: string[] }[] = [
@@ -209,7 +208,7 @@ export function CatalogGalleryView({
   if (brandLabel && onClearBrand) chips.push({ label: `Marca: ${brandLabel}`, onRemove: onClearBrand });
   if (genderFilter !== 'Todos') chips.push({ label: genderFilter, onRemove: () => onChangeGender('Todos') });
   if (categoryFilter !== 'Todos') chips.push({ label: categoryFilter, onRemove: () => onChangeCategory('Todos') });
-  if (selectedColSize) chips.push({ label: `Talla: ${selectedColSize} COL`, onRemove: () => onChangeColSize(null) });
+  if (selectedColSize) chips.push({ label: `Talla: EUR ${selectedColSize}`, onRemove: () => onChangeColSize(null) });
   if (immediateStockOnly) chips.push({ label: 'En Stock', onRemove: onToggleImmediateStock });
   if (offersOnly) chips.push({ label: 'En Rebaja', onRemove: onToggleOffersOnly });
   if (limitedOnly) chips.push({ label: 'Edición Limitada', onRemove: () => setLimitedOnly(false) });
@@ -320,7 +319,7 @@ export function CatalogGalleryView({
       <div>
         <div className="flex items-center justify-between mb-2.5">
           <span className="font-display text-[10px] font-bold uppercase tracking-[0.08em] text-black whitespace-nowrap">
-            Talla (COL / US)
+            Talla (EUR)
           </span>
           <button
             type="button"
@@ -331,7 +330,7 @@ export function CatalogGalleryView({
           </button>
         </div>
         <div className="grid grid-cols-4 gap-1.5">
-          {SIZE_TILES.map(({ us, col }) => {
+          {SIZE_TILES.map(({ col }) => {
             const active = selectedColSize === col;
             return (
               <button
@@ -342,10 +341,8 @@ export function CatalogGalleryView({
                   active ? 'border-black bg-[#00FF00] text-black' : 'border-[#E5E5E5] bg-white text-black hover:border-black'
                 }`}
               >
-                <span className="font-display text-sm font-bold tabular-nums leading-none">{col}</span>
-                <span className={`text-[9px] mt-1 ${active ? 'text-black' : 'text-[#707070]'}`}>
-                  {us.replace('US ', '')}US
-                </span>
+                <span className={`text-[9px] leading-none ${active ? 'text-black' : 'text-[#707070]'}`}>EUR</span>
+                <span className="font-display text-sm font-bold tabular-nums leading-none mt-1">{col}</span>
               </button>
             );
           })}
@@ -646,7 +643,7 @@ export function CatalogGalleryView({
                   const buySize =
                     (selectedColSize && s.sizes.find((z) => z.colSize === selectedColSize && z.inStock)?.size) ||
                     s.sizes.find((z) => z.inStock)?.size ||
-                    'US 9';
+                    DEFAULT_SIZE_KEY;
                   return (
                     <article
                       key={s.id}
