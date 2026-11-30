@@ -7,7 +7,7 @@ import { ArrowLeft, Check, Lock, Minus, Plus, ShoppingBag, Trash2, UserCheck, X 
 import { ColombiaLocationFields } from './ColombiaLocationFields';
 import { normalizeLocation } from '../data/colombia';
 import { useEffect, useState } from 'react';
-import { formatFirebaseAuthError, signInWithGooglePopup } from '../lib/firebase';
+import { ensureCheckoutUser, formatFirebaseAuthError, signInWithGooglePopup } from '../lib/firebase';
 import { CartItem, CustomerProfile, DeliveryMethod, Order, PaymentMethod, UsSize } from '../types/store';
 import { formatCOP, FREE_SHIPPING_THRESHOLD_COP } from '../utils/formatters';
 import { GoogleSignInButton } from './GoogleSignInButton';
@@ -143,11 +143,6 @@ export function CartDrawer({
     if (deliveryMethod !== 'granada-pickup' && !address.trim()) return;
 
     setCheckoutError(null);
-    // La compra exige haber entrado con Google
-    if (!googleUserUid) {
-      setCheckoutError('Para comprar, regístrate o inicia sesión con Google.');
-      return;
-    }
     const cleanId = idNumber.replace(/\D/g, '');
     if (paymentMethod === 'addi') {
       if (cleanId.length < 5 || cleanId.length > 15) {
@@ -166,9 +161,20 @@ export function CartDrawer({
       }
     }
 
+    // Sin cuenta: se crea una sesión de invitado para registrar el pedido a su nombre
+    let buyerUid = googleUserUid;
+    if (!buyerUid) {
+      try {
+        buyerUid = await ensureCheckoutUser();
+      } catch {
+        setCheckoutError('No pudimos iniciar tu compra. Revisa tu conexión e inténtalo de nuevo.');
+        return;
+      }
+    }
+
     const newOrder: Order = {
       id: `CS-${Math.floor(10000 + Math.random() * 90000)}`,
-      userId: googleUserUid,
+      userId: buyerUid,
       createdTs: Date.now(),
       createdAt: new Date().toLocaleDateString('es-CO', {
         month: 'short',
@@ -526,27 +532,19 @@ export function CartDrawer({
                   </span>
                 </div>
               ) : (
-                <div className="bg-[#F5F5F5] border-[1.5px] border-black rounded-lg p-4 space-y-3 text-center">
-                  <Lock className="w-6 h-6 mx-auto text-black" />
-                  <div className="space-y-1">
-                    <p className="font-display text-sm font-bold uppercase text-black">
-                      Regístrate con Google para comprar
-                    </p>
-                    <p className="text-xs text-[#5E5E5E]">
-                      Usamos tu cuenta de Google para confirmar tu pedido y que puedas
-                      seguir su estado desde Mis Pedidos.
-                    </p>
-                  </div>
+                <div className="bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg p-3 space-y-2 text-xs">
+                  <p className="text-[#333]">
+                    <strong>Compra sin registrarte:</strong> solo llena tus datos. Si quieres ver tus pedidos desde
+                    cualquier dispositivo, entra con Google (opcional).
+                  </p>
                   <GoogleSignInButton
-                    label="Registrarme con Google"
+                    label="Entrar con Google (opcional)"
                     loading={googleLoading}
                     onClick={handleQuickGoogleCheckout}
                   />
                 </div>
               )}
 
-              {googleUserUid && (
-                <>
               <div>
                 <label className="block text-[11px] font-bold uppercase tracking-[0.08em] mb-1">
                   Nombre Completo
@@ -714,8 +712,6 @@ export function CartDrawer({
                 )}
               </div>
 
-                </>
-              )}
 
               {checkoutError && (
                 <div className="bg-[#ba1a1a]/10 border border-[#ba1a1a] rounded p-3 text-xs text-[#ba1a1a] font-medium">
@@ -770,12 +766,10 @@ export function CartDrawer({
                 key="place-order"
                 type="submit"
                 form="checkout-form"
-                disabled={submitting || !googleUserUid || redirectingToAddi}
+                disabled={submitting || redirectingToAddi}
                 className="h-12 w-full rounded border-[1.5px] border-black bg-[#00FF00] text-black font-display text-xs font-bold uppercase tracking-[0.08em] hover:bg-black hover:text-[#00FF00] transition-colors cursor-pointer disabled:opacity-50"
               >
-                {!googleUserUid
-                  ? 'Regístrate con Google para comprar'
-                  : redirectingToAddi
+                {redirectingToAddi
                     ? 'Abriendo Addi...'
                     : submitting
                       ? paymentMethod === 'addi'

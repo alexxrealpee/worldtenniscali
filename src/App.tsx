@@ -251,6 +251,13 @@ export default function App() {
     const unsubAuth = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       setEmailVerifiedState(Boolean(user?.emailVerified));
+      if (user?.isAnonymous) {
+        // Comprador invitado (sin cuenta): sin perfil ni permisos de administrador
+        setIsAdminUser(false);
+        setCustomerProfile(null);
+        setAuthReady(true);
+        return;
+      }
       if (user) {
         const adminOk = await checkIsAdminUser(user);
         setIsAdminUser(adminOk);
@@ -1219,7 +1226,7 @@ export default function App() {
   };
 
   const customerInitials = useMemo(() => {
-    if (!firebaseUser) return null;
+    if (!firebaseUser || firebaseUser.isAnonymous) return null;
     const baseName = customerProfile?.fullName || firebaseUser.displayName || firebaseUser.email || '';
     const parts = baseName.trim().split(/\s+/).filter(Boolean);
     if (parts.length >= 2) {
@@ -1488,7 +1495,7 @@ export default function App() {
           !authReady || !firebaseUser || !isAdminUser ? (
             <AdminAuthGate
               authReady={authReady}
-              user={firebaseUser}
+              user={firebaseUser && !firebaseUser.isAnonymous ? firebaseUser : null}
               isAdmin={isAdminUser}
               onBackToStore={() => handleSelectNav('inicio')}
             />

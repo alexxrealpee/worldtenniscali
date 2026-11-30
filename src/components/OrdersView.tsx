@@ -112,7 +112,7 @@ export function OrdersView({
       {/* Cuenta de Cliente: Crear Cuenta / Iniciar Sesión / Perfil */}
       <CustomerAccountCard
         authReady={authReady}
-        firebaseUser={firebaseUser}
+        firebaseUser={firebaseUser && !firebaseUser.isAnonymous ? firebaseUser : null}
         isAdminUser={isAdminUser}
         profile={customerProfile}
         onProfileSaved={onSaveCustomerProfile}
@@ -127,6 +127,12 @@ export function OrdersView({
             <span>Pedidos Realizados ({orders.length})</span>
           </h2>
 
+          {firebaseUser?.isAnonymous && orders.length > 0 && (
+            <p className="text-xs text-[#5E5E5E] bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg px-3 py-2">
+              Compraste sin cuenta: tus pedidos se ven en este dispositivo. Entra con Google arriba para verlos desde
+              cualquier lugar (se conservan).
+            </p>
+          )}
           {orders.length === 0 ? (
             <div className="bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg p-8 text-center">
               <p className="font-display text-sm font-bold uppercase text-black mb-1">

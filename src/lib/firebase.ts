@@ -4,7 +4,10 @@ import {
   createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
+  linkWithPopup,
   sendEmailVerification,
+  signInAnonymously,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
@@ -396,7 +399,31 @@ export async function registerCustomerWithEmail(input: {
   return { user: cred.user, profile };
 }
 
+/**
+ * Comprar sin registrarse: si no hay sesión se crea una sesión de invitado (anónima).
+ * Con ella el cliente puede subir su comprobante y ver "Mis pedidos" en este dispositivo.
+ */
+export async function ensureCheckoutUser(): Promise<string> {
+  if (auth.currentUser) return auth.currentUser.uid;
+  const cred = await signInAnonymously(auth);
+  return cred.user.uid;
+}
+
 export async function signInWithGooglePopup() {
+  // Invitado que entra con Google: se conserva la misma cuenta para no perder sus pedidos
+  const current = auth.currentUser;
+  if (current?.isAnonymous) {
+    try {
+      return await linkWithPopup(current, googleProvider);
+    } catch (error) {
+      const code = (error as { code?: string })?.code ?? '';
+      if (code === 'auth/credential-already-in-use' || code === 'auth/email-already-in-use') {
+        const credential = GoogleAuthProvider.credentialFromError(error as never);
+        if (credential) return await signInWithCredential(auth, credential);
+      }
+      if (code !== 'auth/popup-blocked' && code !== 'auth/operation-not-supported-in-this-environment') throw error;
+    }
+  }
   try {
     return await signInWithPopup(auth, googleProvider);
   } catch (error) {
