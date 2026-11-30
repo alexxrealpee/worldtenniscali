@@ -74,7 +74,6 @@ import {
   verifyFirestoreProductsAccess,
 } from './lib/firebase';
 import { parseOrderDate, sortOrdersNewestFirst } from './utils/orderTime';
-import { PRODUCT_LIMIT, PRODUCT_LIMIT_MESSAGE } from './config/limits';
 import { readAdminRoute } from './utils/adminRoute';
 import { isCatalogNav, readSiteRoute } from './utils/siteRoute';
 import {
@@ -933,10 +932,6 @@ export default function App() {
   };
 
   const handleSaveProduct = async (product: Sneaker, isNew: boolean) => {
-    if (isNew && !products.some((p) => p.id === product.id) && products.length >= PRODUCT_LIMIT) {
-      showToast(PRODUCT_LIMIT_MESSAGE);
-      return;
-    }
     setProducts((prev) =>
       isNew ? [product, ...prev] : prev.map((p) => (p.id === product.id ? product : p))
     );
@@ -1043,17 +1038,6 @@ export default function App() {
     verb = 'importados'
   ): Promise<void> => {
     if (imported.length === 0) return;
-    const currentIds = new Set(products.map((p) => p.id));
-    const newCount = new Set(imported.filter((p) => !currentIds.has(p.id)).map((p) => p.id)).size;
-    if (newCount > 0 && products.length + newCount > PRODUCT_LIMIT) {
-      const room = Math.max(0, PRODUCT_LIMIT - products.length);
-      showToast(
-        room > 0
-          ? `Solo caben ${room} productos nuevos (límite ${PRODUCT_LIMIT}). ${PRODUCT_LIMIT_MESSAGE}`
-          : PRODUCT_LIMIT_MESSAGE
-      );
-      throw new Error(PRODUCT_LIMIT_MESSAGE);
-    }
     const byId = new Map(imported.map((p) => [p.id, p]));
     setProducts((prev) => {
       const updated = prev.map((p) => byId.get(p.id) ?? p);

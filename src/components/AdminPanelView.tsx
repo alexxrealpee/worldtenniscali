@@ -1,6 +1,6 @@
 import { OrderShippingDialog } from './OrderShippingDialog';
 import { MetaIntegrationPanel } from './MetaIntegrationPanel';
-import { PRODUCT_LIMIT, PRODUCT_LIMIT_MESSAGE } from '../config/limits';
+import { ImageManagerPanel } from './ImageManagerPanel';
 import { INVENTORY_PAGE_SIZES, readAdminRoute, writeAdminRoute } from '../utils/adminRoute';
 import { ADDI_FINAL_FAIL, AddiStatus, fetchAddiStatus } from '../lib/addi';
 import { enableSizesForGender } from '../utils/sizes';
@@ -70,7 +70,7 @@ import { ImageOptimizerDialog } from './ImageOptimizerDialog';
 import { ProductImportDialog } from './ProductImportDialog';
 import { ResilientImage } from './ResilientImage';
 
-export type AdminSection = 'resumen' | 'productos' | 'pedidos' | 'reservas' | 'meta' | 'configuracion';
+export type AdminSection = 'resumen' | 'productos' | 'pedidos' | 'reservas' | 'imagenes' | 'meta' | 'configuracion';
 
 interface AdminPanelViewProps {
   products: Sneaker[];
@@ -179,6 +179,7 @@ const SECTION_LABELS: Record<AdminSection, string> = {
   productos: 'Productos e Inventario',
   pedidos: 'Pedidos y Ventas',
   reservas: 'Reservas Granada',
+  imagenes: 'Imágenes · Peso y Optimización',
   meta: 'Meta · Pixel y Catálogo',
   configuracion: 'Configuración Tienda',
 };
@@ -268,8 +269,6 @@ export function AdminPanelView({
   // Modal de creación / edición de producto
   const [editingProduct, setEditingProduct] = useState<Sneaker | null>(null);
   const [isCreatingProduct, setIsCreatingProduct] = useState(false);
-  const [limitDialogOpen, setLimitDialogOpen] = useState(false);
-  const atProductLimit = products.length >= PRODUCT_LIMIT;
   const [imageSlot, setImageSlot] = useState(0);
   const [importOpen, setImportOpen] = useState(false);
   const [optimizerOpen, setOptimizerOpen] = useState(false);
@@ -614,10 +613,6 @@ export function AdminPanelView({
   }, [orders, orderStatusTab, orderSearch]);
 
   const openCreateModal = () => {
-    if (atProductLimit) {
-      setLimitDialogOpen(true);
-      return;
-    }
     setEditingProduct(createEmptyProduct());
     setIsCreatingProduct(true);
     setImageSlot(0);
@@ -666,10 +661,6 @@ export function AdminPanelView({
       })(),
     };
 
-    if (isCreatingProduct && atProductLimit) {
-      setLimitDialogOpen(true);
-      return;
-    }
     onSaveProduct(cleanProduct, isCreatingProduct);
     setEditingProduct(null);
   };
@@ -752,6 +743,7 @@ export function AdminPanelView({
     { id: 'productos', label: 'Inventario', icon: Layers, count: products.length },
     { id: 'pedidos', label: 'Pedidos', icon: Package, count: orderStats ? Math.max(orderStats.total, orders.length) : orders.length },
     { id: 'reservas', label: 'Reservas', icon: CalendarCheck, count: reservations.length || undefined },
+    { id: 'imagenes', label: 'Imágenes', icon: ImageDown },
     { id: 'meta', label: 'Meta / Pixel', icon: Megaphone },
     { id: 'configuracion', label: 'Configuración', icon: Settings },
   ];
@@ -1191,37 +1183,6 @@ export function AdminPanelView({
           {/* ==================== 2. PRODUCTOS E INVENTARIO ==================== */}
           {section === 'productos' && (
             <div id="inventory-list-top" className="bg-white border border-[#E5E5E5] rounded-xl p-5 space-y-5 scroll-mt-4">
-              {/* Uso del almacenamiento de productos */}
-              <div
-                className={`rounded-xl border p-4 space-y-2 ${
-                  atProductLimit ? 'border-red-300 bg-red-50' : 'border-[#E5E5E5] bg-[#FAFAFA]'
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-display font-bold uppercase tracking-[0.04em] text-black">
-                    Almacenamiento en la nube
-                  </span>
-                  <span className={`font-mono tabular-nums font-semibold ${atProductLimit ? 'text-red-700' : 'text-black'}`}>
-                    {Math.min(products.length, PRODUCT_LIMIT)} / {PRODUCT_LIMIT} productos
-                  </span>
-                </div>
-                <div className="h-2 rounded-full bg-[#E5E5E5] overflow-hidden">
-                  <div
-                    className={`h-full rounded-full ${
-                      atProductLimit ? 'bg-red-600' : products.length >= PRODUCT_LIMIT * 0.95 ? 'bg-amber-500' : 'bg-[#0f6b3f]'
-                    }`}
-                    style={{ width: `${Math.min(100, (products.length / PRODUCT_LIMIT) * 100)}%` }}
-                  />
-                </div>
-                {atProductLimit ? (
-                  <p className="text-xs font-semibold text-red-700">{PRODUCT_LIMIT_MESSAGE}</p>
-                ) : (
-                  <p className="text-[11px] text-[#707070]">
-                    Puedes agregar {PRODUCT_LIMIT - products.length} productos más.
-                  </p>
-                )}
-              </div>
-
               {/* Aviso de productos de ejemplo sin subir: oculto a pedido de la tienda */}
               {false && missingPageProductsCount > 0 && onAddMissingPageProductsToCloud && (
                 <div className="bg-[#00FF00]/15 border-[1.5px] border-black rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
@@ -2020,6 +1981,10 @@ export function AdminPanelView({
             </div>
           )}
 
+          {section === 'imagenes' && (
+            <ImageManagerPanel products={products} orders={orders} />
+          )}
+
           {section === 'meta' && <MetaIntegrationPanel products={products} />}
 
           {/* ==================== 5. CONFIGURACIÓN TIENDA ==================== */}
@@ -2285,38 +2250,6 @@ export function AdminPanelView({
           onSaveProducts={onBulkSaveProducts}
           onClose={() => setOptimizerOpen(false)}
         />
-      )}
-
-      {limitDialogOpen && (
-        <div
-          className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Límite de almacenamiento"
-          onClick={() => setLimitDialogOpen(false)}
-        >
-          <div
-            className="bg-white rounded-2xl max-w-sm w-full p-6 text-center space-y-4 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mx-auto w-12 h-12 rounded-full bg-red-100 text-red-700 flex items-center justify-center">
-              <HardDrive className="w-6 h-6" />
-            </div>
-            <h2 className="font-display text-lg font-bold uppercase text-black">Alcanzaste el límite de memoria</h2>
-            <p className="text-sm text-[#444]">
-              Tu tienda llegó a {PRODUCT_LIMIT} productos. Comunícate con soporte para ampliar la memoria de
-              almacenamiento en la nube.
-            </p>
-            <p className="text-xs text-[#707070]">Puedes seguir editando o eliminando los productos existentes.</p>
-            <button
-              type="button"
-              onClick={() => setLimitDialogOpen(false)}
-              className="w-full h-11 rounded-lg bg-black text-white font-display text-xs font-bold uppercase cursor-pointer"
-            >
-              Entendido
-            </button>
-          </div>
-        </div>
       )}
 
       {importOpen && onImportProducts && (

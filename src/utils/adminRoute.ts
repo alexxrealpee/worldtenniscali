@@ -2,7 +2,7 @@
  * Ruta del panel guardada en la dirección (#admin/seccion?p=pagina&n=tamaño),
  * así al actualizar la página se queda en la misma sección y página.
  */
-export const ADMIN_SECTIONS = ['resumen', 'productos', 'pedidos', 'reservas', 'meta', 'configuracion'] as const;
+export const ADMIN_SECTIONS = ['resumen', 'productos', 'pedidos', 'reservas', 'imagenes', 'meta', 'configuracion'] as const;
 export type AdminRouteSection = (typeof ADMIN_SECTIONS)[number];
 
 export const INVENTORY_PAGE_SIZES = [5, 10, 20, 50] as const;

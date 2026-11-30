@@ -44,6 +44,7 @@ import {
 import {
   deleteObject,
   getDownloadURL,
+  getMetadata,
   getStorage,
   listAll,
   ref,
@@ -1372,7 +1373,13 @@ export async function uploadProductThumbnail(source: Blob, productHint = 'sneake
 
 /** Descarga una imagen (requiere CORS habilitado en el bucket para URLs de Storage). */
 export async function downloadImageBlob(url: string): Promise<Blob> {
-  const res = await fetch(url, { mode: 'cors', credentials: 'omit' });
+  const path = storagePathFromUrl(url);
+  // En la tienda publicada las fotos de Storage se leen a través del servidor propio (sin CORS)
+  if (path && path.startsWith('sneakers/') && typeof window !== 'undefined' && /worldtenniscali\.com$/i.test(window.location.hostname)) {
+    const res = await fetch(`/api/img/get.php?path=${encodeURIComponent(path)}`, { cache: 'no-store' });
+    if (res.ok) return res.blob();
+  }
+  const res = await fetch(url, { mode: 'cors', credentials: 'omit', cache: 'no-store' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.blob();
 }
@@ -1410,4 +1417,57 @@ export async function deleteStoredProductImage(fullPath: string): Promise<void> 
     throw new Error('Ruta de archivo no permitida.');
   }
   await deleteObject(ref(storage, fullPath));
+}
+
+
+// ===================== Gestor de imágenes (peso y reemplazo en la misma dirección) =====================
+
+/** URL pública de un archivo de sneakers/ (lectura pública), sin pedir token. */
+export function publicStorageUrl(path: string): string {
+  const bucket = storage.app.options.storageBucket || firebaseStorageBucketUrl.replace(/^gs:\/\//, '');
+  return `https://firebasestorage.googleapis.com/v0/b/${bucket}/o/${encodeURIComponent(path)}?alt=media`;
+}
+
+export interface StorageFileInfo {
+  size: number;
+  contentType: string;
+  updated: string;
+}
+
+/** Peso y tipo de un archivo (no descarga la imagen). */
+export async function getStorageFileInfo(path: string): Promise<StorageFileInfo> {
+  const meta = await getMetadata(ref(storage, path));
+  return { size: meta.size, contentType: meta.contentType || '', updated: meta.updated };
+}
+
+/** Todas las rutas de archivos en la carpeta de productos. */
+export async function listProductStoragePaths(): Promise<string[]> {
+  const res = await listAll(ref(storage, 'sneakers'));
+  return res.items.map((i) => i.fullPath);
+}
+
+/**
+ * Reemplaza el archivo en la MISMA ruta (el producto sigue apuntando al mismo archivo).
+ * Devuelve la URL de descarga resultante (normalmente la misma).
+ */
+export function overwriteStorageImage(path: string, blob: Blob): Promise<string> {
+  if (!path.startsWith('sneakers/')) return Promise.reject(new Error('Ruta de archivo no permitida.'));
+  if (blob.size <= 0 || blob.size > MAX_IMAGE_BYTES) {
+    return Promise.reject(new Error('La imagen comprimida supera los 5 MB permitidos.'));
+  }
+  const fileRef = ref(storage, path);
+  return new Promise<string>((resolve, reject) => {
+    const task = uploadBytesResumable(fileRef, blob, {
+      contentType: blob.type || 'image/webp',
+      // Caché corta: los navegadores toman la versión liviana pronto
+      cacheControl: 'public, max-age=86400',
+    });
+    task.on('state_changed', undefined, reject, async () => {
+      try {
+        resolve(await getDownloadURL(fileRef));
+      } catch (err) {
+        reject(err);
+      }
+    });
+  });
 }
