@@ -3,15 +3,54 @@ declare(strict_types=1);
 
 const ADDI_DATA_DIR = __DIR__ . '/data';
 
+/** Lee una variable de entorno de Hostinger (getenv, $_SERVER o $_ENV). */
+function addi_env(string ...$names): string
+{
+    foreach ($names as $name) {
+        foreach ([getenv($name), $_SERVER[$name] ?? null, $_ENV[$name] ?? null, $_SERVER['REDIRECT_' . $name] ?? null] as $v) {
+            if (is_string($v) && trim($v) !== '') return trim($v);
+        }
+    }
+    return '';
+}
+
+/**
+ * Configuración de Addi. Orden:
+ * 1) Variables de entorno de Hostinger (ADDI_CLIENT_ID, ADDI_CLIENT_SECRET, …)
+ * 2) config.php (opcional, nunca en GitHub)
+ */
 function addi_config(): array
 {
     static $cfg = null;
     if ($cfg === null) {
         $file = __DIR__ . '/config.php';
-        if (!is_file($file)) {
-            addi_json(['error' => 'Addi no está configurado en el servidor (falta config.php).'], 500);
+        $fileCfg = is_file($file) ? (array) (require $file) : [];
+        $defaults = [
+            'environment' => 'production',
+            'ally_slug' => 'worldtennis13-ecommerce',
+            'store_url' => 'https://worldtenniscali.com',
+            'logo_url' => 'https://worldtenniscali.com/og-image.jpg',
+            'firebase_project' => 'worldtenniscali-551d9',
+            'client_id' => '',
+            'client_secret' => '',
+            'notify_user' => '',
+            'notify_pass' => '',
+        ];
+        $env = array_filter([
+            'client_id' => addi_env('ADDI_CLIENT_ID'),
+            // También acepta el nombre con error de tipeo (DDI_…) para no romper lo ya configurado
+            'client_secret' => addi_env('ADDI_CLIENT_SECRET', 'DDI_CLIENT_SECRET'),
+            'environment' => addi_env('ADDI_ENVIRONMENT'),
+            'ally_slug' => addi_env('ADDI_ALLY_SLUG'),
+            'notify_user' => addi_env('ADDI_NOTIFY_USER'),
+            'notify_pass' => addi_env('ADDI_NOTIFY_PASS'),
+        ], static fn($v) => $v !== '');
+        $cfg = array_merge($defaults, $fileCfg, $env);
+        if ($cfg['client_id'] === '' || $cfg['client_secret'] === '') {
+            addi_json([
+                'error' => 'Addi no está configurado en el servidor: faltan ADDI_CLIENT_ID y ADDI_CLIENT_SECRET.',
+            ], 500);
         }
-        $cfg = require $file;
     }
     return $cfg;
 }

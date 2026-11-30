@@ -1175,14 +1175,20 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB máximo en Storage
  */
 export const IMAGE_PROFILES = {
   // Foto de producto (ficha y galería)
-  photo: { maxDim: 1200, targetBytes: 120 * 1024, startQuality: 0.8, minQuality: 0.6 },
+  // Máximo 80 KB: baja la calidad y, si hace falta, el tamaño
+  photo: { maxDim: 1200, targetBytes: 80 * 1024, startQuality: 0.8, minQuality: 0.45 },
   // Miniatura para tarjetas del catálogo
   thumbnail: { maxDim: 480, targetBytes: 28 * 1024, startQuality: 0.72, minQuality: 0.5 },
   // Comprobante de pago: legible (texto pequeño) pero liviano
   receipt: { maxDim: 1600, targetBytes: 220 * 1024, startQuality: 0.82, minQuality: 0.55 },
 } as const;
 
-export type ImageProfile = (typeof IMAGE_PROFILES)[keyof typeof IMAGE_PROFILES];
+export interface ImageProfile {
+  maxDim: number;
+  targetBytes: number;
+  startQuality: number;
+  minQuality: number;
+}
 
 export interface StoredMediaItem {
   name: string;
@@ -1253,9 +1259,13 @@ function canvasToBlobAsync(
 }
 
 /** Redimensiona y codifica en WebP bajando la calidad hasta llegar al peso objetivo. */
-async function encodeToProfile(source: DecodedImage, profile: ImageProfile): Promise<Blob | null> {
+async function encodeAtSize(
+  source: DecodedImage,
+  maxDim: number,
+  profile: ImageProfile
+): Promise<Blob | null> {
   const longest = Math.max(source.width, source.height);
-  const scale = longest > profile.maxDim ? profile.maxDim / longest : 1;
+  const scale = longest > maxDim ? maxDim / longest : 1;
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(source.width * scale));
   canvas.height = Math.max(1, Math.round(source.height * scale));
@@ -1272,6 +1282,21 @@ async function encodeToProfile(source: DecodedImage, profile: ImageProfile): Pro
       // Navegador sin WebP: JPEG como respaldo
       blob = await canvasToBlobAsync(canvas, 'image/jpeg', q);
     }
+    if (!blob) break;
+    if (!best || blob.size < best.size) best = blob;
+    if (blob.size <= profile.targetBytes) break;
+  }
+  return best;
+}
+
+/** Comprime hasta quedar en el peso objetivo: primero calidad y luego, si no alcanza, menos píxeles. */
+async function encodeToProfile(source: DecodedImage, profile: ImageProfile): Promise<Blob | null> {
+  // Empieza en el tamaño máximo permitido (o el de la foto, si es más chica) y baja de a 15 %
+  const start = Math.min(profile.maxDim, Math.max(source.width, source.height));
+  const minDim = Math.max(320, Math.round(start * 0.5));
+  let best: Blob | null = null;
+  for (let dim = start; dim >= minDim; dim = Math.round(dim * 0.85)) {
+    const blob = await encodeAtSize(source, dim, profile);
     if (!blob) break;
     if (!best || blob.size < best.size) best = blob;
     if (blob.size <= profile.targetBytes) break;

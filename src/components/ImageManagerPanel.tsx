@@ -15,9 +15,10 @@ import {
 import { Order, Sneaker } from '../types/store';
 import { getProductImages } from '../utils/productImages';
 
-/** Desde este peso una imagen se marca como pesada. */
-const HEAVY_PHOTO_BYTES = 200 * 1024;
-const HEAVY_THUMB_BYTES = 60 * 1024;
+/** Peso máximo de cada imagen: por encima de esto se marca como pesada y se optimiza. */
+const MAX_IMAGE_BYTES = 80 * 1024;
+const HEAVY_PHOTO_BYTES = MAX_IMAGE_BYTES;
+const HEAVY_THUMB_BYTES = MAX_IMAGE_BYTES;
 const PAGE_SIZE = 20;
 const SIZE_CACHE_KEY = 'wtc_image_sizes_v1';
 
@@ -159,9 +160,23 @@ export function ImageManagerPanel({ products, orders }: Props) {
     try {
       const original = await downloadImageBlob(publicStorageUrl(entry.path));
       const profile = entry.kind === 'thumb' ? IMAGE_PROFILES.thumbnail : IMAGE_PROFILES.photo;
-      const { blob } = await compressImageBlob(original, profile);
-      if (blob === original || blob.size >= original.size * 0.9) {
-        setStatus((s) => ({ ...s, [entry.path]: { state: 'skipped', message: 'Ya está optimizada' } }));
+      if (original.size <= MAX_IMAGE_BYTES) {
+        setStatus((s) => ({ ...s, [entry.path]: { state: 'skipped', message: `Ya pesa ${formatFileSize(original.size)} (80 KB o menos)` } }));
+        setSizes((prev) => {
+          const next = { ...prev, [entry.path]: original.size };
+          saveSizeCache(next);
+          return next;
+        });
+        return 0;
+      }
+      // Objetivo: 80 KB o menos (baja calidad y, si hace falta, tamaño)
+      const { blob } = await compressImageBlob(original, {
+        ...profile,
+        targetBytes: Math.min(profile.targetBytes, MAX_IMAGE_BYTES),
+        minQuality: Math.min(profile.minQuality, 0.45),
+      });
+      if (blob === original || blob.size >= original.size) {
+        setStatus((s) => ({ ...s, [entry.path]: { state: 'skipped', message: 'No se pudo reducir más' } }));
         setSizes((prev) => {
           const next = { ...prev, [entry.path]: original.size };
           saveSizeCache(next);
@@ -194,7 +209,10 @@ export function ImageManagerPanel({ products, orders }: Props) {
   };
 
   const optimizeAllHeavy = async () => {
-    const list = heavyEntries.slice().sort((a, b) => sizes[b.path] - sizes[a.path]);
+    // Todas las imágenes de más de 80 KB (y las que aún no tienen peso analizado)
+    const list = entries
+      .filter((e) => sizes[e.path] === undefined || sizes[e.path] > MAX_IMAGE_BYTES)
+      .sort((a, b) => (sizes[b.path] ?? 0) - (sizes[a.path] ?? 0));
     stopRef.current = false;
     let saved = 0;
     setBulk({ done: 0, total: list.length, saved: 0 });
@@ -312,8 +330,8 @@ export function ImageManagerPanel({ products, orders }: Props) {
       <div className="bg-white border border-[#E5E5E5] rounded-xl p-5 space-y-4">
         <p className="text-xs text-[#555]">
           Al optimizar, la foto se comprime y se guarda <strong>en la misma dirección</strong>: el producto sigue
-          mostrando la misma imagen, solo que más liviana, y la versión pesada desaparece. Se marcan como pesadas las
-          fotos de más de {formatFileSize(HEAVY_PHOTO_BYTES)} y las miniaturas de más de {formatFileSize(HEAVY_THUMB_BYTES)}.
+          mostrando la misma imagen, solo que más liviana, y la versión pesada desaparece. Cada imagen queda en{' '}
+          <strong>80 KB o menos</strong>; las de más peso se marcan como pesadas.
           {externalCount > 0 && ` Hay ${externalCount} imágenes enlazadas de otras páginas que no se pueden optimizar aquí.`}
         </p>
 
@@ -347,10 +365,11 @@ export function ImageManagerPanel({ products, orders }: Props) {
                 <button
                   type="button"
                   disabled={busy || heavyEntries.length === 0}
+                  title="Comprime todas las imágenes de más de 80 KB y las guarda en la misma dirección"
                   onClick={() => void optimizeAllHeavy()}
                   className="h-9 px-4 rounded-lg border border-black bg-[#00FF00] text-black text-xs font-bold uppercase inline-flex items-center gap-2 cursor-pointer disabled:opacity-40"
                 >
-                  <ImageDown className="w-3.5 h-3.5" /> Optimizar todas las pesadas ({heavyEntries.length})
+                  <ImageDown className="w-3.5 h-3.5" /> Optimizar todas las imágenes a 80 KB ({heavyEntries.length})
                 </button>
               )}
               <button
