@@ -1009,10 +1009,11 @@ export function normalizeProductForStore(product: Sneaker): Sneaker {
 
 /**
  * Pide al servidor de la tienda que envíe el correo de aviso del pedido.
- * Solo se manda el número del pedido y el token de sesión; el servidor lee el pedido de Firestore.
- * Nunca bloquea ni hace fallar la compra.
+ * Solo se avisa cuando el cliente sube el comprobante (los pedidos con Addi se avisan
+ * desde el servidor cuando Addi aprueba). Se manda el número del pedido y el token de sesión;
+ * el servidor lee el pedido de Firestore. Nunca bloquea ni hace fallar la compra.
  */
-export async function notifyNewOrder(orderId: string): Promise<void> {
+export async function notifyNewOrder(orderId: string, reason: 'comprobante' = 'comprobante'): Promise<void> {
   try {
     if (typeof window === 'undefined' || !/worldtenniscali\.com$/i.test(window.location.hostname)) return;
     const token = await auth.currentUser?.getIdToken();
@@ -1021,7 +1022,7 @@ export async function notifyNewOrder(orderId: string): Promise<void> {
       method: 'POST',
       keepalive: true,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ orderId }),
+      body: JSON.stringify({ orderId, reason }),
     });
   } catch {
     // El aviso por correo es opcional: el pedido ya quedó guardado
@@ -1082,6 +1083,8 @@ export async function uploadPaymentProof(
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `orders/${orderId}`);
   }
+  // Correo a la tienda: el pedido ya tiene comprobante
+  void notifyNewOrder(orderId, 'comprobante');
   return { url, uploadedAt, originalBytes: stats.originalBytes, compressedBytes: stats.compressedBytes };
 }
 

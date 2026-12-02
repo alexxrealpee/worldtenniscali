@@ -27,14 +27,39 @@ if (!preg_match('/^(CS-\d{5})/', (string) $data['orderId'], $m)) addi_json(['err
 $orderId = $m[1];
 
 $prev = addi_read_order($orderId) ?? ['orderId' => $orderId];
-addi_write_order($orderId, array_merge($prev, [
+// Solo se acepta el aviso de la última solicitud que creó la tienda para este pedido
+if (!empty($prev['addiOrderId']) && $prev['addiOrderId'] !== (string) $data['orderId']) {
+    http_response_code(200);
+    header('Content-Type: application/json; charset=utf-8');
+    echo $raw;
+    exit;
+}
+$newStatus = strtoupper((string) ($data['status'] ?? 'UNKNOWN'));
+$record = array_merge($prev, [
     'addiOrderId' => (string) $data['orderId'],
     'applicationId' => (string) ($data['applicationId'] ?? ''),
-    'status' => strtoupper((string) ($data['status'] ?? 'UNKNOWN')),
+    'status' => $newStatus,
     'approvedAmount' => (string) ($data['approvedAmount'] ?? '0'),
     'statusTimestamp' => (string) ($data['statusTimestamp'] ?? ''),
     'updatedAt' => time(),
-]));
+]);
+addi_write_order($orderId, $record);
+
+// Correo a la tienda solo cuando Addi aprueba el crédito de una solicitud creada desde la tienda
+if ($newStatus === 'APPROVED' && !empty($prev['summary']) && is_array($prev['summary'])
+    && ($prev['addiOrderId'] ?? '') === (string) $data['orderId']) {
+    try {
+        require_once __DIR__ . '/../notify/mail.php';
+        if (notify_claim($orderId, 'addi')) {
+            $ok = notify_send_order_email($orderId, $prev['summary'], 'addi', [
+                'approvedAmount' => (float) ($data['approvedAmount'] ?? 0),
+            ]);
+            if (!$ok) notify_release($orderId, 'addi');
+        }
+    } catch (Throwable $e) {
+        // El aviso por correo nunca debe impedir responder a Addi
+    }
+}
 
 // Addi exige responder 200 con el mismo cuerpo recibido
 http_response_code(200);

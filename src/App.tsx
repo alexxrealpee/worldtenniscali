@@ -55,7 +55,6 @@ import {
   subscribeCustomerOrders,
   subscribeCustomerReservations,
   subscribeOrders,
-  notifyNewOrder,
   fetchOlderOrders,
   fetchOrderStats,
   backfillOrderTimestamps,
@@ -1114,7 +1113,6 @@ export default function App() {
   // Guarda el pedido en Firestore; si falla, el carrito no se vacía y se avisa al cliente
   const handlePlaceOrder = async (order: Order) => {
     await saveOrderToFirestore(order);
-    void notifyNewOrder(order.id);
     metaEvents.purchase(order, (id) => products.find((p) => p.id === id)?.sku || id);
     // Sin duplicar si la sincronización en vivo ya trajo el pedido
     setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]);

@@ -29,6 +29,7 @@ if (strlen($cellphone) > 10 && str_starts_with($cellphone, '57')) $cellphone = s
 try {
     $catalog = addi_catalog();
     $items = [];
+    $summaryItems = []; // para el correo de aviso cuando Addi apruebe
     $total = 0;
     foreach ((array) ($in['items'] ?? []) as $it) {
         $id = (string) ($it['id'] ?? '');
@@ -46,6 +47,14 @@ try {
             'pictureUrl' => (string) $p['image'],
             'category' => 'sneakers',
             'brand' => (string) $p['brand'],
+        ];
+        $summaryItems[] = [
+            'name' => (string) $p['name'],
+            'brand' => (string) $p['brand'],
+            'size' => mb_substr((string) ($it['size'] ?? ''), 0, 20),
+            'quantity' => $qty,
+            'unitPriceCop' => (int) $p['priceCop'],
+            'image' => (string) $p['image'],
         ];
     }
     if (!$items) addi_json(['error' => 'El pedido está vacío'], 400);
@@ -108,6 +117,20 @@ try {
         'totalAmount' => $total,
         'createdAt' => time(),
         'updatedAt' => time(),
+        // Resumen para el correo a la tienda (se envía solo si Addi aprueba)
+        'summary' => [
+            'customerName' => trim($firstName . ' ' . ($lastName !== $firstName ? $lastName : '')),
+            'phone' => $cellphone,
+            'email' => $email,
+            'address' => $address,
+            'city' => $city,
+            'paymentMethod' => 'addi',
+            'items' => $summaryItems,
+            'subtotalCop' => $total,
+            'shippingCop' => 0,
+            'totalCop' => $total,
+            'createdTs' => time() * 1000,
+        ],
     ]);
     addi_json(['redirectUrl' => $location, 'totalAmount' => $total]);
 } catch (Throwable $e) {

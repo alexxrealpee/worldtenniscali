@@ -1,1 +1,4 @@
 Options -Indexes
+<Files "mail.php">
+  Require all denied
+</Files>
