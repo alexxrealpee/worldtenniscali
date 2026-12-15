@@ -24,6 +24,7 @@ import {
 } from '../lib/tienda';
 import { CustomerProfile } from '../types/store';
 import { RecuperarClave } from './RecuperarClave';
+import PasswordInput from './PasswordInput';
 
 interface CustomerAccountCardProps {
   authReady: boolean;
@@ -503,8 +504,7 @@ export function CustomerAccountCard({
                 <label className="block font-bold uppercase tracking-[0.06em] text-black mb-1">
                   Contraseña *
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
                   required
                   minLength={8}
                   value={password}
@@ -519,8 +519,7 @@ export function CustomerAccountCard({
                   <label className="block font-bold uppercase tracking-[0.06em] text-black mb-1">
                     Confirmar Contraseña *
                   </label>
-                  <input
-                    type="password"
+                  <PasswordInput
                     required
                     minLength={8}
                     value={confirmPassword}

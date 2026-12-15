@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { KeyRound } from 'lucide-react';
 import { setNewPassword } from '../lib/tienda';
+import PasswordInput from './PasswordInput';
 
 /** Pantalla del enlace del correo: crear la contraseña nueva. Al guardar queda la sesión iniciada. */
 export function NuevaClaveView({ token, onListo, onCerrar }: { token: string; onListo: (esAdmin: boolean) => void; onCerrar: () => void }) {
@@ -40,9 +41,8 @@ export function NuevaClaveView({ token, onListo, onCerrar }: { token: string; on
           <label htmlFor="nc-1" className="block font-bold uppercase tracking-[0.06em] mb-1">
             Contraseña nueva
           </label>
-          <input
+          <PasswordInput
             id="nc-1"
-            type="password"
             required
             minLength={8}
             autoComplete="new-password"
@@ -55,9 +55,8 @@ export function NuevaClaveView({ token, onListo, onCerrar }: { token: string; on
           <label htmlFor="nc-2" className="block font-bold uppercase tracking-[0.06em] mb-1">
             Repite la contraseña
           </label>
-          <input
+          <PasswordInput
             id="nc-2"
-            type="password"
             required
             minLength={8}
             autoComplete="new-password"
