@@ -92,7 +92,7 @@ export interface Order {
   shippingCop: number;
   totalCop: number;
   status: OrderStatus | string;
-  /** Foto del comprobante de pago (Firebase Storage), subida por el cliente. */
+  /** Foto del comprobante de pago (img.linnk.pro), subida por el cliente. */
   paymentProofUrl?: string;
   paymentProofAt?: string;
 }

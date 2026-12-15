@@ -7,10 +7,9 @@ import { ArrowLeft, Check, Lock, Minus, Plus, ShoppingBag, Trash2, UserCheck, X 
 import { ColombiaLocationFields } from './ColombiaLocationFields';
 import { normalizeLocation } from '../data/colombia';
 import { useEffect, useState } from 'react';
-import { ensureCheckoutUser, formatFirebaseAuthError, signInWithGooglePopup } from '../lib/firebase';
+import { ensureCheckoutUser } from '../lib/tienda';
 import { CartItem, CustomerProfile, DeliveryMethod, Order, PaymentMethod, UsSize } from '../types/store';
 import { formatCOP, FREE_SHIPPING_THRESHOLD_COP } from '../utils/formatters';
-import { GoogleSignInButton } from './GoogleSignInButton';
 import { getProductThumb } from '../utils/productImages';
 import { ResilientImage } from './ResilientImage';
 
@@ -69,19 +68,6 @@ export function CartDrawer({
   const [idNumber, setIdNumber] = useState('');
   const [addiRange, setAddiRange] = useState<{ min: number; max: number } | null>(null);
   const [redirectingToAddi, setRedirectingToAddi] = useState(false);
-  const [googleLoading, setGoogleLoading] = useState(false);
-
-  const handleQuickGoogleCheckout = async () => {
-    setGoogleLoading(true);
-    setCheckoutError(null);
-    try {
-      await signInWithGooglePopup();
-    } catch (err) {
-      setCheckoutError(formatFirebaseAuthError(err).message);
-    } finally {
-      setGoogleLoading(false);
-    }
-  };
 
   useEffect(() => {
     if (customerProfile) {
@@ -524,24 +510,19 @@ export function CartDrawer({
                   <div className="flex items-center gap-2 min-w-0">
                     <UserCheck className="w-4 h-4 text-[#026e00] shrink-0" />
                     <span className="truncate font-semibold text-black">
-                      Comprando como {customerProfile?.fullName || email || 'cliente Google'}
+                      Comprando como {customerProfile?.fullName || email || 'cliente'}
                     </span>
                   </div>
                   <span className="font-mono text-[10px] uppercase font-bold text-[#026e00] shrink-0">
-                    Cuenta Google
+                    Tu cuenta
                   </span>
                 </div>
               ) : (
                 <div className="bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg p-3 space-y-2 text-xs">
                   <p className="text-[#333]">
                     <strong>Compra sin registrarte:</strong> solo llena tus datos. Si quieres ver tus pedidos desde
-                    cualquier dispositivo, entra con Google (opcional).
+                    cualquier dispositivo, entra o crea tu cuenta en <strong>Mi cuenta</strong> (opcional).
                   </p>
-                  <GoogleSignInButton
-                    label="Entrar con Google (opcional)"
-                    loading={googleLoading}
-                    onClick={handleQuickGoogleCheckout}
-                  />
                 </div>
               )}
 

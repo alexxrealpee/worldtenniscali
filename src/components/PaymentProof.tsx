@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Check, Copy, ImageUp, Loader2 } from 'lucide-react';
 import { PAYMENT_ACCOUNTS } from '../data/payments';
-import { uploadPaymentProof } from '../lib/firebase';
+import { uploadPaymentProof } from '../lib/tienda';
 
 /** Cuentas para pagar por transferencia, Nequi o giro, con botón de copiar. */
 export function PaymentInstructions({ compact = false }: { compact?: boolean }) {

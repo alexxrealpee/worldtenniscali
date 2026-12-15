@@ -1,6 +1,6 @@
 import { OrderShippingDialog } from './OrderShippingDialog';
 import { MetaIntegrationPanel } from './MetaIntegrationPanel';
-import { MigracionMySQLPanel } from './MigracionMySQLPanel';
+import { MudanzaFotosPanel } from './MudanzaFotosPanel';
 import { ImageManagerPanel } from './ImageManagerPanel';
 import { INVENTORY_PAGE_SIZES, readAdminRoute, writeAdminRoute } from '../utils/adminRoute';
 import { ADDI_FINAL_FAIL, AddiStatus, fetchAddiStatus } from '../lib/addi';
@@ -39,8 +39,6 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import firestoreRulesText from '../../firestore.rules?raw';
-import storageRulesText from '../../storage.rules?raw';
 import {
   deleteStoredProductImage,
   firebaseStorageBucketUrl,
@@ -51,7 +49,7 @@ import {
   StoredMediaItem,
   uploadProductImageToStorage,
   uploadProductThumbnail,
-} from '../lib/firebase';
+} from '../lib/tienda';
 import {
   DeliveryMethod,
   DropReservation,
@@ -118,7 +116,7 @@ interface AdminPanelViewProps {
   onSaveSettings: (settings: StoreSettings) => void;
   onResetSettings: () => void;
   requestedNav?: { section: AdminSection; openNewProduct?: boolean; nonce: number } | null;
-  /** Avisa qué sección está abierta (para cargar de Firebase solo lo necesario). */
+  /** Avisa qué sección está abierta (para cargar solo lo necesario). */
   onSectionChange?: (section: AdminSection) => void;
   onInspectProduct: (sneaker: Sneaker) => void;
   onBackToStore: () => void;
@@ -354,7 +352,7 @@ export function AdminPanelView({
     } catch (err) {
       setSizesBulkState({
         phase: 'error',
-        message: err instanceof Error && err.message ? err.message : 'No se pudo guardar en Firebase.',
+        message: err instanceof Error && err.message ? err.message : 'No se pudo guardar en la base de datos.',
       });
     }
   };
@@ -390,15 +388,13 @@ export function AdminPanelView({
   const [settingsDraft, setSettingsDraft] = useState<StoreSettings>(settings);
   const [settingsSavedNotice, setSettingsSavedNotice] = useState(false);
 
-  // Firebase Storage upload & galería
+  // Subida de fotos (img.linnk.pro) y galería
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [storageError, setStorageError] = useState<string | null>(null);
   const [storageNotice, setStorageNotice] = useState<string | null>(null);
   const [storageGallery, setStorageGallery] = useState<StoredMediaItem[]>([]);
   const [storageLoading, setStorageLoading] = useState(false);
   const [showStoragePicker, setShowStoragePicker] = useState(false);
-  const [copiedRules, setCopiedRules] = useState(false);
-  const [copiedStorageRules, setCopiedStorageRules] = useState(false);
 
   const loadStorageGallery = async () => {
     setStorageLoading(true);
@@ -410,7 +406,7 @@ export function AdminPanelView({
       const msg = err instanceof Error ? err.message : String(err);
       setStorageError(
         msg.includes('unauthorized') || msg.includes('permission')
-          ? `Sin permisos para listar ${firebaseStorageBucketUrl}. Publica storage.rules en Firebase Console.`
+          ? `Sin permisos para listar las fotos de ${firebaseStorageBucketUrl}. Vuelve a iniciar sesión como administrador.`
           : `No se pudo leer Storage: ${msg}`
       );
     } finally {
@@ -455,7 +451,7 @@ export function AdminPanelView({
       const msg = err instanceof Error ? err.message : String(err);
       setStorageError(
         msg.includes('unauthorized') || msg.includes('permission')
-          ? `Permiso denegado en ${firebaseStorageBucketUrl}. Verifica storage.rules y tu sesión verificada.`
+          ? `No se pudo subir a ${firebaseStorageBucketUrl}. Revisa tu sesión de administrador.`
           : msg
       );
     } finally {
@@ -808,7 +804,7 @@ export function AdminPanelView({
         </div>
       </div>
 
-      {/* Avisos de Verificación o Reglas de Firebase */}
+      {/* Avisos de sesión o de la base de datos */}
       {(!emailVerified || firestoreSyncError) && (
         <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-10 pt-5 space-y-3">
           {!emailVerified && (
@@ -817,7 +813,7 @@ export function AdminPanelView({
                 <Mail className="w-4 h-4 text-[#026e00] shrink-0 mt-0.5" />
                 <div>
                   <span className="font-bold text-black block">
-                    Verifica tu correo ({adminEmail}) para habilitar escrituras protegidas en Firestore
+                    Verifica tu sesión ({adminEmail}) para poder guardar cambios
                   </span>
                   <span className="text-[#5E5E5E]">
                     Revisa tu bandeja de entrada o inicia sesión con Google para verificación instantánea.
@@ -914,12 +910,12 @@ export function AdminPanelView({
 
           <div className="hidden lg:block mt-4 pt-4 border-t border-[#E5E5E5] px-2 space-y-1.5 text-[11px] text-[#707070]">
             <div className="font-bold uppercase tracking-[0.06em] text-black">
-              Sesión Firebase
+              Sesión
             </div>
             <div className="text-black font-medium truncate">{adminEmail}</div>
-            <div className="font-mono text-[#026e00]">Proyecto: {firebaseProjectId}</div>
+            <div className="font-mono text-[#026e00]">Datos: {firebaseProjectId}</div>
             <div className="font-mono text-[10px] text-[#5E5E5E] break-all">
-              Storage: {firebaseStorageBucketUrl}
+              Fotos: {firebaseStorageBucketUrl}
             </div>
           </div>
         </aside>
@@ -1164,7 +1160,7 @@ export function AdminPanelView({
                 <div className="bg-[#00FF00]/15 border-[1.5px] border-black rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
                   <div className="text-xs">
                     <span className="font-display font-bold uppercase text-black block">
-                      {missingPageProductsCount} {missingPageProductsCount === 1 ? 'producto de la página aún no está' : 'productos de la página aún no están'} en Firebase Firestore
+                      {missingPageProductsCount} {missingPageProductsCount === 1 ? 'producto de la página aún no está' : 'productos de la página aún no están'} en la base de datos
                     </span>
                     <span className="text-[#5E5E5E]">
                       Agrégalos a la base de datos para editar precios, nombres, fotos y tallas en tiempo real.
@@ -1176,7 +1172,7 @@ export function AdminPanelView({
                     className="min-h-9 py-2 px-4 w-full sm:w-auto justify-center text-center rounded-lg border border-black bg-[#00FF00] text-black font-display text-[11px] font-bold uppercase tracking-[0.06em] hover:bg-black hover:text-[#00FF00] transition-colors inline-flex items-center gap-1.5 cursor-pointer sm:whitespace-nowrap sm:shrink-0"
                   >
                     <CloudUpload className="w-3.5 h-3.5 shrink-0" />
-                    <span>Agregar Productos de la Página a Firebase</span>
+                    <span>Agregar productos de la página a la base de datos</span>
                   </button>
                 </div>
               )}
@@ -1234,7 +1230,7 @@ export function AdminPanelView({
                     (confirmReload ? (
                       <div className="flex items-center gap-1.5 text-[11px]">
                         <span className="text-[#707070] max-w-[150px] leading-tight">
-                          Usa {products.length} lecturas de Firestore
+                          Relee {products.length} productos
                         </span>
                         <button
                           type="button"
@@ -1264,7 +1260,7 @@ export function AdminPanelView({
                       <button
                         type="button"
                         onClick={() => setConfirmReload(true)}
-                        title="Lee toda la colección de productos desde Firestore y regenera el catálogo empaquetado"
+                        title="Lee todos los productos de la base de datos y vuelve a publicar el catálogo"
                         className="h-10 px-3 rounded-lg border border-[#E5E5E5] bg-white text-[#5E5E5E] hover:border-black hover:text-black text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
@@ -1394,7 +1390,7 @@ export function AdminPanelView({
                                             : 'bg-[#F5F5F5] text-[#707070] border border-[#E5E5E5]'
                                         }`}
                                       >
-                                        {cloudProductIds.has(product.id) ? 'En Firebase' : 'Solo local'}
+                                        {cloudProductIds.has(product.id) ? 'En la nube' : 'Solo local'}
                                       </span>
                                     )}
                                   </div>
@@ -1518,7 +1514,7 @@ export function AdminPanelView({
                                       : 'bg-[#F5F5F5] text-[#707070] border border-[#E5E5E5]'
                                   }`}
                                 >
-                                  {cloudProductIds.has(product.id) ? 'Firebase' : 'Local'}
+                                  {cloudProductIds.has(product.id) ? 'Nube' : 'Local'}
                                 </span>
                               )}
                             </div>
@@ -1966,7 +1962,7 @@ export function AdminPanelView({
           {/* ==================== 5. CONFIGURACIÓN TIENDA ==================== */}
           {section === 'configuracion' && (
             <div className="space-y-6 max-w-3xl">
-              <MigracionMySQLPanel />
+              <MudanzaFotosPanel />
               <form
                 onSubmit={handleSaveSettingsSubmit}
                 className="bg-white border border-[#E5E5E5] rounded-xl p-6 space-y-5"
@@ -2054,16 +2050,16 @@ export function AdminPanelView({
                 )}
               </form>
 
-              {/* Bloque Firebase Storage */}
+              {/* Bloque de fotos (img.linnk.pro) */}
               <div className="bg-white border border-[#E5E5E5] rounded-xl p-6 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[#E5E5E5]">
                   <div>
                     <h3 className="font-display text-sm font-bold uppercase tracking-[0.04em] text-black flex items-center gap-2">
                       <HardDrive className="w-4 h-4 text-[#026e00]" />
-                      <span>Almacenamiento de Imágenes (Firebase Storage)</span>
+                      <span>Fotos de productos (img.linnk.pro)</span>
                     </h3>
                     <p className="text-xs font-mono text-[#026e00] mt-1 break-all">
-                      Bucket activo: {firebaseStorageBucketUrl}
+                      Servidor de fotos: {firebaseStorageBucketUrl}
                     </p>
                   </div>
 
@@ -2124,33 +2120,6 @@ export function AdminPanelView({
                 {storageError && (
                   <div className="bg-[#ba1a1a]/10 border border-[#ba1a1a] rounded-lg p-3 text-xs text-[#ba1a1a] font-medium space-y-2">
                     <div>{storageError}</div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            await navigator.clipboard.writeText(storageRulesText);
-                            setCopiedStorageRules(true);
-                            window.setTimeout(() => setCopiedStorageRules(false), 2500);
-                          } catch {
-                            // Clipboard blocked
-                          }
-                        }}
-                        className="h-8 px-3 rounded border border-black bg-[#00FF00] text-black font-display text-[10px] font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        {copiedStorageRules ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                        <span>{copiedStorageRules ? '¡Storage Rules Copiadas!' : 'Copiar storage.rules'}</span>
-                      </button>
-                      <a
-                        href={`https://console.firebase.google.com/project/${firebaseProjectId}/storage/rules`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="h-8 px-3 rounded border border-black bg-white text-black font-display text-[10px] font-bold uppercase inline-flex items-center gap-1.5 hover:bg-[#F5F5F5]"
-                      >
-                        <ExternalLink className="w-3 h-3" />
-                        <span>Abrir Storage → Rules</span>
-                      </a>
-                    </div>
                   </div>
                 )}
 
@@ -2536,7 +2505,7 @@ export function AdminPanelView({
                 </div>
               </div>
 
-              {/* Imagen de Estudio + Firebase Storage */}
+              {/* Imagen de Estudio + img.linnk.pro */}
               <div className="space-y-3 border border-[#E5E5E5] rounded-lg p-4 bg-[#F5F5F5]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -2544,7 +2513,7 @@ export function AdminPanelView({
                       Fotos del Producto (hasta {MAX_PRODUCT_IMAGES})
                     </label>
                     <span className="text-[10px] font-mono text-[#026e00]">
-                      {firebaseStorageBucketUrl}/sneakers
+                      {firebaseStorageBucketUrl}
                     </span>
                   </div>
 
@@ -2620,33 +2589,6 @@ export function AdminPanelView({
                 {storageError && (
                   <div className="bg-[#ba1a1a]/10 border border-[#ba1a1a] rounded p-2.5 text-[11px] font-medium text-[#ba1a1a] space-y-2">
                     <div>{storageError}</div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            await navigator.clipboard.writeText(storageRulesText);
-                            setCopiedStorageRules(true);
-                            window.setTimeout(() => setCopiedStorageRules(false), 2500);
-                          } catch {
-                            // Clipboard blocked
-                          }
-                        }}
-                        className="h-7 px-2.5 rounded border border-black bg-[#00FF00] text-black font-display text-[10px] font-bold uppercase inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        {copiedStorageRules ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                        <span>{copiedStorageRules ? '¡Copiadas!' : 'Copiar storage.rules'}</span>
-                      </button>
-                      <a
-                        href={`https://console.firebase.google.com/project/${firebaseProjectId}/storage/rules`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="h-7 px-2.5 rounded border border-black bg-white text-black font-display text-[10px] font-bold uppercase inline-flex items-center gap-1 hover:bg-[#F5F5F5]"
-                      >
-                        <ExternalLink className="w-3 h-3" />
-                        <span>Abrir Storage → Rules</span>
-                      </a>
-                    </div>
                   </div>
                 )}
 
@@ -2714,7 +2656,7 @@ export function AdminPanelView({
                   <div className="bg-white border border-[#E5E5E5] rounded-lg p-3 space-y-2">
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="font-bold uppercase text-black">
-                        Archivos en gs://worldtenniscali-551d9.firebasestorage.app
+                        Fotos en img.linnk.pro
                       </span>
                       <button
                         type="button"
@@ -2728,7 +2670,7 @@ export function AdminPanelView({
                       <p className="text-[11px] text-[#707070]">
                         {storageLoading
                           ? 'Consultando bucket...'
-                          : 'No hay imágenes subidas aún en /sneakers/ o requiere publicar storage.rules.'}
+                          : 'Aún no hay fotos subidas desde el panel.'}
                       </p>
                     ) : (
                       <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
@@ -2831,11 +2773,11 @@ export function AdminPanelView({
             <div className="px-6 py-4 border-t border-[#E5E5E5] bg-[#F5F5F5] flex flex-wrap items-center justify-between gap-3 shrink-0">
               {firestoreSyncError ? (
                 <span className="text-[11px] font-medium text-[#ba1a1a]">
-                  Firestore bloqueado en Firebase Console — se guardará solo local hasta publicar <code className="font-mono font-bold">firestore.rules</code>.
+                  La base de datos no responde: se guardará solo en este equipo hasta que vuelva.
                 </span>
               ) : (
                 <span className="text-[11px] font-medium text-[#026e00]">
-                  Se guardará directamente en Firebase Firestore.
+                  Se guardará directamente en la base de datos.
                 </span>
               )}
               <div className="flex items-center gap-3 ml-auto">
@@ -2913,7 +2855,7 @@ export function AdminPanelView({
             )}
             {sizesBulkState.phase === 'done' && (
               <p className="text-xs text-[#026e00] bg-[#00FF00]/15 border border-[#026e00] rounded p-2">
-                Listo: {sizesBulkState.count} productos actualizados en Firebase.
+                Listo: {sizesBulkState.count} productos actualizados en la base de datos.
               </p>
             )}
             {sizesBulkState.phase === 'error' && (
@@ -2968,7 +2910,7 @@ export function AdminPanelView({
               <p className="text-xs text-[#5E5E5E] mt-1.5 leading-relaxed">
                 {orderToDelete.customerName} · {formatCOP(orderToDelete.totalCop)}
                 <br />
-                Se borrará de Firebase{orderToDelete.paymentProofUrl ? ' junto con su comprobante de pago' : ''}. Esta acción no se puede deshacer.
+                Se borrará de la base de datos{orderToDelete.paymentProofUrl ? ' junto con su comprobante de pago' : ''}. Esta acción no se puede deshacer.
               </p>
             </div>
             {deleteOrderError && (

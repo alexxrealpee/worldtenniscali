@@ -1,7 +1,7 @@
 import { Check, Copy, Download, ExternalLink, Facebook, RefreshCw, ShieldCheck, Zap } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { META_PIXEL_ID, STORE_PUBLIC_URL } from '../config/meta';
-import { fetchMetaIntegration, saveMetaIntegration } from '../lib/firebase';
+import { fetchMetaIntegration, saveMetaIntegration } from '../lib/tienda';
 import { applyMetaDomainVerification, getMetaPixelStatus, initMetaPixel, metaEvents } from '../lib/metaPixel';
 import { Sneaker } from '../types/store';
 import { downloadMetaCatalogCsv } from '../utils/metaCatalog';

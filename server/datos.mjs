@@ -1,6 +1,5 @@
 // Datos de la tienda en MySQL (Hostinger): productos, catálogo, pedidos, reservas, clientes y ajustes.
-// Reemplaza a Firestore. El inicio de sesión sigue siendo con Firebase Auth (Google / correo / invitado):
-// cada petición trae el token de la sesión y aquí se comprueba con Google quién es.
+// La sesión (quién hace la petición) la resuelve server/cuentas.mjs con la cookie de la tienda.
 //
 // Variables de entorno: DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD
 import crypto from 'node:crypto';
@@ -15,7 +14,8 @@ const ORDER_STATUS_MAX = 80;
 const RESERVATION_STATUS = ['Pendiente', 'Confirmada', 'Asistió', 'Cancelada'];
 const DELIVERY = ['cali-same-day', 'national-express', 'granada-pickup'];
 const PAYMENT = ['transferencia', 'efecty', 'contraentrega', 'addi', 'nequi-pse', 'card'];
-const PROOF_RE = /^https:\/\/firebasestorage\.googleapis\.com\/.{1,980}$/;
+// Comprobantes: los nuevos en img.linnk.pro; los antiguos pueden seguir en Firebase Storage hasta mudarlos
+const PROOF_RE = /^https:\/\/(img\.linnk\.pro|firebasestorage\.googleapis\.com)\/.{1,980}$/;
 const VISIT_TYPES = ['Sorteo de Drop', 'Prueba Privada en Tienda'];
 
 // ---------------------------------------------------------------- conexión
@@ -23,7 +23,7 @@ let pool = null;
 export function dbConfigurada() {
   return Boolean(process.env.DB_NAME && process.env.DB_USER);
 }
-function db() {
+export function db() {
   if (!pool) {
     pool = mysql.createPool({
       host: process.env.DB_HOST || '127.0.0.1', // en Hostinger, Node se conecta por 127.0.0.1 (no localhost)
@@ -99,45 +99,6 @@ async function guardarAjuste(clave, valor) {
     'INSERT INTO ajustes (clave, valor) VALUES (?, ?) ON DUPLICATE KEY UPDATE valor = VALUES(valor)',
     [clave, JSON.stringify(valor)]
   );
-}
-
-// ---------------------------------------------------------------- sesión (Firebase Auth)
-// Se pregunta a Google por el token (accounts:lookup). La respuesta se guarda 5 minutos
-// para no repetir la consulta en cada petición.
-const sesiones = new Map();
-export function crearVerificador(apiKey) {
-  return async function verificar(req) {
-    const h = req.headers.authorization || '';
-    if (!h.startsWith('Bearer ')) return null;
-    const token = h.slice(7).trim();
-    if (!token || !apiKey) return null;
-    const clave = crypto.createHash('sha256').update(token).digest('hex');
-    const enCache = sesiones.get(clave);
-    if (enCache && enCache.hasta > Date.now()) return enCache.usuario;
-    try {
-      const r = await fetch(
-        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
-        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: token }) }
-      );
-      if (!r.ok) return null;
-      const u = (await r.json()).users?.[0];
-      if (!u?.localId || u.disabled) return null;
-      const email = (u.email || '').trim().toLowerCase();
-      const google = (u.providerUserInfo || []).some((p) => p.providerId === 'google.com');
-      const usuario = {
-        uid: u.localId,
-        email,
-        anonimo: !email && !(u.providerUserInfo || []).length,
-        // Igual que firestore.rules: correo de la lista + (verificado o entró con Google)
-        admin: Boolean(email && ADMIN_EMAILS.includes(email) && (u.emailVerified || google)),
-      };
-      if (sesiones.size > 2000) sesiones.clear();
-      sesiones.set(clave, { usuario, hasta: Date.now() + 5 * 60 * 1000 });
-      return usuario;
-    } catch {
-      return null;
-    }
-  };
 }
 
 // ---------------------------------------------------------------- validaciones (iguales a firestore.rules)
@@ -249,9 +210,19 @@ async function catalogoActual() {
 }
 
 // ---------------------------------------------------------------- rutas
-export function rutasDatos({ apiKey }) {
+export function rutasDatos({ verificar }) {
   const r = express.Router();
-  const verificar = crearVerificador(apiKey);
+  // Las peticiones que cambian algo deben venir de la propia tienda (la sesión va en una cookie)
+  r.use((req, res, next) => {
+    const o = req.headers.origin;
+    if (req.method === 'GET' || !o) return next();
+    try {
+      if (new URL(o).host === req.headers.host) return next();
+    } catch {
+      /* origen inválido */
+    }
+    return res.status(403).json({ error: 'Origen no permitido' });
+  });
   const conDb = (fn) => async (req, res) => {
     if (!dbConfigurada()) return res.status(503).json({ error: 'La base de datos MySQL no está configurada en el servidor' });
     try {

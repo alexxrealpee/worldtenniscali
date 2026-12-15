@@ -1,6 +1,6 @@
 <?php
 // Aviso por correo cuando el cliente sube el comprobante de pago.
-// La tienda envía solo el número del pedido y el token de sesión de Firebase del comprador;
+// La tienda envía solo el número del pedido; la sesión del comprador va en su cookie;
 // este archivo pide el pedido al servidor de la tienda (MySQL) con la sesión del comprador,
 // así nadie puede inventar pedidos ni usarlo para enviar correos falsos.
 // (Los pedidos con Addi se avisan desde addi/callback.php cuando Addi aprueba el crédito.)
@@ -28,12 +28,9 @@ if (!preg_match('/^[A-Za-z0-9_-]{1,128}$/', $orderId)) notify_out(400, ['ok' => 
 // Solo se avisa con comprobante (los pedidos sin pagar no generan correo)
 if ($reason !== 'comprobante') notify_out(200, ['ok' => true, 'skipped' => 'sin comprobante']);
 
-$auth = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
-if (function_exists('getallheaders') && $auth === '') {
-    foreach (getallheaders() as $k => $v) if (strcasecmp($k, 'Authorization') === 0) $auth = $v;
-}
-if (!preg_match('/^Bearer\s+([A-Za-z0-9._-]{20,4096})$/', trim($auth), $m)) notify_out(401, ['ok' => false]);
-$idToken = $m[1];
+// Sesión del comprador: la cookie de la tienda (wtc_sesion)
+$cookie = (string) ($_COOKIE['wtc_sesion'] ?? '');
+if (!preg_match('/^[A-Za-z0-9_-]{20,100}$/', $cookie)) notify_out(401, ['ok' => false]);
 
 // El pedido se lee del servidor de la tienda (MySQL) con la sesión del comprador:
 // solo responde si el pedido es suyo.
@@ -41,7 +38,7 @@ $ch = curl_init('https://worldtenniscali.com/api/pedidos/' . $orderId);
 curl_setopt_array($ch, [
     CURLOPT_RETURNTRANSFER => true,
     CURLOPT_TIMEOUT => 20,
-    CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $idToken, 'Accept: application/json'],
+    CURLOPT_HTTPHEADER => ['Cookie: wtc_sesion=' . $cookie, 'Accept: application/json'],
 ]);
 $body = curl_exec($ch);
 $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);

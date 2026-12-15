@@ -11,7 +11,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { User } from 'firebase/auth';
+import type { User } from '../lib/tienda';
 import { useEffect, useState } from 'react';
 import {
   firebaseProjectId,
@@ -21,9 +21,9 @@ import {
   signInCustomerWithEmail,
   signInWithGooglePopup,
   signOutFirebase,
-} from '../lib/firebase';
+} from '../lib/tienda';
 import { CustomerProfile } from '../types/store';
-import { GoogleSignInButton } from './GoogleSignInButton';
+import { RecuperarClave } from './RecuperarClave';
 
 interface CustomerAccountCardProps {
   authReady: boolean;
@@ -127,20 +127,6 @@ export function CustomerAccountCard({
       } finally {
         setLoading(false);
       }
-    }
-  };
-
-  const handleGoogleAccess = async () => {
-    setLoading(true);
-    setErrorMsg(null);
-    setSetupHostHelp(null);
-    try {
-      await signInWithGooglePopup();
-      onAccountToast('Conectado con Google');
-    } catch (err) {
-      handleAuthFailure(err);
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -392,22 +378,6 @@ export function CustomerAccountCard({
 
         {/* Columna derecha de formulario */}
         <div className="lg:col-span-7 p-6 sm:p-8 space-y-5">
-          {/* Acceso rápido con Google */}
-          <div className="space-y-3">
-            <GoogleSignInButton
-              label="Acceder con Google"
-              loading={loading}
-              onClick={handleGoogleAccess}
-            />
-            <div className="relative flex items-center justify-center">
-              <div className="border-t border-[#E5E5E5] w-full" />
-              <span className="bg-white px-3 text-[10px] font-bold uppercase tracking-wider text-[#707070] shrink-0">
-                O con correo y contraseña
-              </span>
-              <div className="border-t border-[#E5E5E5] w-full" />
-            </div>
-          </div>
-
           {/* Pestañas: Iniciar Sesión primero (izquierda) por ser la acción principal */}
           <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#F5F5F5] rounded-lg border border-[#E5E5E5]">
             <button
@@ -536,10 +506,10 @@ export function CustomerAccountCard({
                 <input
                   type="password"
                   required
-                  minLength={6}
+                  minLength={8}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Mínimo 6 caracteres"
+                  placeholder="Mínimo 8 caracteres"
                   className="w-full h-10 px-3 rounded border-[1.5px] border-black text-sm focus:outline-2 focus:outline-offset-2 focus:outline-[#00FF00]"
                 />
               </div>
@@ -552,7 +522,7 @@ export function CustomerAccountCard({
                   <input
                     type="password"
                     required
-                    minLength={6}
+                    minLength={8}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Repite tu contraseña"
@@ -565,14 +535,7 @@ export function CustomerAccountCard({
             {errorMsg && (
               <div className="bg-[#ba1a1a]/10 border border-[#ba1a1a] rounded p-3 text-xs text-[#ba1a1a] font-medium space-y-1.5">
                 <p>{errorMsg}</p>
-                {setupHostHelp && (
-                  <p className="text-[11px] text-black">
-                    Firebase Console → <strong>{firebaseProjectId}</strong> → Authentication → Sign-in method (Google) y Settings → Authorized domains → agrega{' '}
-                    <code className="font-mono bg-white px-1 py-0.5 rounded border border-[#E5E5E5]">
-                      {setupHostHelp}
-                    </code>
-                  </p>
-                )}
+
               </div>
             )}
 
@@ -588,6 +551,7 @@ export function CustomerAccountCard({
                   : 'Ingresar a Mi Cuenta'}
             </button>
           </form>
+          {mode === 'login' && <RecuperarClave emailInicial={email} />}
         </div>
       </div>
     </section>

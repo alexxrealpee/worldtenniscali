@@ -1,11 +1,4 @@
-// Cliente de la API de datos (MySQL en Hostinger). Reemplaza las lecturas/escrituras de Firestore.
-// El inicio de sesión sigue en Firebase Auth: cada petición lleva el token de la sesión actual.
-import type { Auth } from 'firebase/auth';
-
-let authRef: Auth | null = null;
-export function usarAuth(a: Auth) {
-  authRef = a;
-}
+// Cliente de la API de la tienda (MySQL en Hostinger). La sesión viaja en una cookie de la propia tienda.
 
 export class ApiError extends Error {
   status: number;
@@ -16,26 +9,18 @@ export class ApiError extends Error {
   }
 }
 
-async function token(): Promise<string | null> {
-  const u = authRef?.currentUser;
-  return u ? u.getIdToken() : null;
-}
-
 export async function api<T>(
   ruta: string,
   opciones: { method?: string; body?: unknown; headers?: Record<string, string>; sinSesion?: boolean } = {}
 ): Promise<{ status: number; data: T | null; headers: Headers }> {
   const headers: Record<string, string> = { ...(opciones.headers ?? {}) };
   if (opciones.body !== undefined) headers['Content-Type'] = 'application/json';
-  if (!opciones.sinSesion) {
-    const t = await token();
-    if (t) headers.Authorization = `Bearer ${t}`;
-  }
   const r = await fetch(`/api${ruta}`, {
     method: opciones.method ?? 'GET',
     headers,
     body: opciones.body !== undefined ? JSON.stringify(opciones.body) : undefined,
     cache: 'no-store',
+    credentials: opciones.sinSesion ? 'omit' : 'same-origin',
   });
   if (r.status === 304) return { status: 304, data: null, headers: r.headers };
   let data: unknown = null;

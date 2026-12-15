@@ -1,6 +1,6 @@
 import { AlertTriangle, Check, ImageDown, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { formatFileSize, isStorageUrl } from '../lib/firebase';
+import { formatFileSize, isStorageUrl } from '../lib/tienda';
 import { Order, Sneaker } from '../types/store';
 import {
   deleteObsoleteImages,
@@ -123,7 +123,7 @@ export function ImageOptimizerDialog({ products, orders, onSaveProducts, onClose
 
         <div className="p-6 space-y-4 overflow-y-auto text-xs">
           <p className="text-[#5E5E5E] leading-relaxed">
-            Recomprime en WebP las fotos de Firebase Storage que pesan de más (máx. 1200 px) y crea una
+            Recomprime en WebP las fotos de img.linnk.pro que pesan de más (máx. 1200 px) y crea una
             miniatura de 480 px para las tarjetas del catálogo. Así la tienda carga más rápido, gasta
             menos datos y ocupas menos espacio en la nube.
           </p>

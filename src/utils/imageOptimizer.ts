@@ -7,7 +7,7 @@ import {
   storagePathFromUrl,
   uploadImageBlobToStorage,
   uploadProductThumbnail,
-} from '../lib/firebase';
+} from '../lib/tienda';
 import { Order, Sneaker } from '../types/store';
 import { getProductImages } from './productImages';
 

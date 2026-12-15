@@ -1,6 +1,6 @@
 import { PaymentProofUploader } from './PaymentProof';
 import { PAYMENT_METHOD_LABELS, needsPaymentProof } from '../data/payments';
-import { User } from 'firebase/auth';
+import type { User } from '../lib/tienda';
 import { ArrowLeft, CalendarCheck, Layers, LayoutDashboard, Package, Pencil, Plus } from 'lucide-react';
 import { CustomerProfile, DropReservation, Order } from '../types/store';
 import { formatCOP } from '../utils/formatters';

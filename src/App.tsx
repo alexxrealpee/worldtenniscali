@@ -8,7 +8,7 @@ import { WhatsAppFloatingButton } from './components/WhatsAppButton';
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { onAuthStateChanged, User } from 'firebase/auth';
+import { onAuthStateChanged, type User } from './lib/tienda';
 import { ArrowRight, Check } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdminAuthGate } from './components/AdminAuthGate';
@@ -25,6 +25,7 @@ import { FlagshipEditorial } from './components/FlagshipEditorial';
 import { Footer } from './components/Footer';
 import { ActivePage, HeaderChrome, NavHighlight } from './components/HeaderChrome';
 import { HeroDrop } from './components/HeroDrop';
+import { NuevaClaveView } from './components/NuevaClaveView';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { OrdersView } from './components/OrdersView';
 import { ProductCard } from './components/ProductCard';
@@ -71,7 +72,7 @@ import {
   updateOrderStatusInFirestore,
   updateReservationStatusInFirestore,
   verifyFirestoreProductsAccess,
-} from './lib/firebase';
+} from './lib/tienda';
 import { parseOrderDate, sortOrdersNewestFirst } from './utils/orderTime';
 import { readAdminRoute } from './utils/adminRoute';
 import { isCatalogNav, readSiteRoute } from './utils/siteRoute';
@@ -116,6 +117,14 @@ function loadStorage<T>(key: string, fallback: T): T {
     return fallback;
   }
 }
+
+// Enlace del correo para crear la contraseña: #nueva-clave/<código>. Se lee antes de que la app cambie la dirección.
+const TOKEN_NUEVA_CLAVE = (() => {
+  if (typeof window === 'undefined') return '';
+  const m = window.location.hash.match(/^#nueva-clave\/([A-Za-z0-9_-]{20,80})$/);
+  if (m) window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  return m ? m[1] : '';
+})();
 
 function isAdminUrl(): boolean {
   if (typeof window === 'undefined') return false;
@@ -206,7 +215,7 @@ export default function App() {
   const [orderStats, setOrderStats] = useState<OrderStats | null>(null);
   const statsTimerRef = useRef<number | null>(null);
   const backfillDoneRef = useRef(false);
-  // Sección abierta del panel (para leer de Firebase solo lo que se ve)
+  // Sección abierta del panel (para leer solo lo que se ve)
   const [adminSection, setAdminSection] = useState<AdminSection>(() => readAdminRoute()?.section ?? 'resumen');
   const [reservations, setReservations] = useState<DropReservation[]>(() => {
     try {
@@ -338,7 +347,7 @@ export default function App() {
     const handleProductsError = (err: unknown) => {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.includes('permission') || msg.includes('Missing or insufficient')) {
-        setFirestoreSyncError('Permisos de Firestore pendientes para lectura de catálogo y pedidos');
+        setFirestoreSyncError('No se pudo leer el catálogo de la base de datos');
       }
     };
 
@@ -395,7 +404,7 @@ export default function App() {
       setCloudProductsLoaded(true);
       await publishCatalogSnapshot(all);
       lastCatalogSignatureRef.current = catalogSignature(all);
-      showToast(`${all.length} productos releídos de Firestore y catálogo actualizado`);
+      showToast(`${all.length} productos releídos de la base de datos y catálogo actualizado`);
     } catch (err) {
       setFirestoreSyncError(formatSyncError(err));
       showToast('No se pudo releer la colección de productos');
@@ -421,9 +430,9 @@ export default function App() {
   }, [products, isAdminUser, cloudProductsLoaded]);
 
   // (Antes, si la nube estaba vacía, se subían solos los productos de ejemplo. Con MySQL se quitó:
-  //  la base nueva se llena con "Copiar datos de Firebase a MySQL" en Configuración.)
+  //  la base se llenó con la copia desde Firebase.)
 
-  // Lecturas por sección: cada página lee de Firebase solo lo que muestra, cuando se abre
+  // Lecturas por sección: cada página lee solo lo que muestra, cuando se abre
   const needAdminOrders =
     isAdminUser &&
     ((activePage === 'admin' && (adminSection === 'resumen' || adminSection === 'pedidos')) || activePage === 'orders');
@@ -480,12 +489,12 @@ export default function App() {
         const isPerm = msg.includes('permission') || msg.includes('Missing or insufficient');
         if (isPerm && !emailVerifiedState) {
           setFirestoreSyncError(
-            'Verifica tu correo o inicia sesión con Google para activar los permisos de administrador en Firestore'
+            'Inicia sesión con tu cuenta de administrador para ver los pedidos'
           );
         } else {
           setFirestoreSyncError(
             isPerm
-              ? 'Permisos de Firestore pendientes para lectura de pedidos'
+              ? 'Sin permisos para leer los pedidos'
               : msg
           );
         }
@@ -609,7 +618,7 @@ export default function App() {
 
   // ---------- Meta Pixel (Facebook / Instagram) ----------
   useEffect(() => {
-    // El ID del Pixel se configura en el panel (Firestore: integrations/meta)
+    // El ID del Pixel se configura en el panel (Meta / Pixel)
     let cancelled = false;
     fetchMetaIntegration().then((meta) => {
       if (cancelled) return;
@@ -820,6 +829,7 @@ export default function App() {
 
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
+  const [tokenNuevaClave, setTokenNuevaClave] = useState(TOKEN_NUEVA_CLAVE);
   const showToast = (msg: string) => {
     setToastMessage(msg);
     window.setTimeout(() => {
@@ -915,8 +925,8 @@ export default function App() {
     const raw = err instanceof Error ? err.message : String(err);
     if (raw.includes('permission') || raw.includes('Missing or insufficient')) {
       return !emailVerifiedState
-        ? 'Verifica tu correo o inicia sesión con Google para habilitar escrituras en Firestore'
-        : 'Permisos de Firestore pendientes en la nube';
+        ? 'Inicia sesión con tu cuenta de administrador para guardar cambios'
+        : 'Sin permisos para guardar en la base de datos';
     }
     return raw;
   };
@@ -938,13 +948,13 @@ export default function App() {
       setFirestoreSyncError(null);
       showToast(
         isNew
-          ? `${product.name} guardado en Firebase`
-          : `${product.name} actualizado en Firebase`
+          ? `${product.name} guardado`
+          : `${product.name} actualizado`
       );
     } catch (err) {
       setFirestoreSyncError(formatSyncError(err));
       showToast(
-        `${product.name} guardado solo localmente — publica firestore.rules en Firebase Console`
+        `${product.name} guardado solo en este equipo — no se pudo guardar en la base de datos`
       );
     }
   };
@@ -960,10 +970,10 @@ export default function App() {
         return next;
       });
       setFirestoreSyncError(null);
-      showToast('Producto eliminado de Firebase');
+      showToast('Producto eliminado');
     } catch (err) {
       setFirestoreSyncError(formatSyncError(err));
-      showToast('Eliminado solo localmente — permisos de Firestore pendientes');
+      showToast('Eliminado solo en este equipo — no se pudo borrar de la base de datos');
     }
   };
 
@@ -997,7 +1007,7 @@ export default function App() {
       await seedProductsToFirestore(SNEAKERS);
       setCloudProductIds(new Set(SNEAKERS.map((p) => p.id)));
       setFirestoreSyncError(null);
-      showToast('Catálogo base restaurado en Firebase');
+      showToast('Catálogo base restaurado');
     } catch (err) {
       setFirestoreSyncError(formatSyncError(err));
       showToast('Catálogo restaurado solo localmente — publica firestore.rules');
@@ -1015,10 +1025,10 @@ export default function App() {
       setProducts(merged);
       setCloudProductIds(new Set(merged.map((p) => p.id)));
       setFirestoreSyncError(null);
-      showToast(`Catálogo (${merged.length} modelos) guardado en Firebase`);
+      showToast(`Catálogo (${merged.length} modelos) guardado`);
     } catch (err) {
       setFirestoreSyncError(formatSyncError(err));
-      showToast('No se pudo escribir en Firestore: revisa reglas en Firebase Console');
+      showToast('No se pudo guardar en la base de datos');
     }
   };
 
@@ -1046,7 +1056,7 @@ export default function App() {
       showToast(`${imported.length} productos ${verb} en Firebase`);
     } catch (err) {
       setFirestoreSyncError(formatSyncError(err));
-      showToast(`${verb[0].toUpperCase()}${verb.slice(1)} solo localmente — no se pudo escribir en Firestore`);
+      showToast(`${verb[0].toUpperCase()}${verb.slice(1)} solo en este equipo — no se pudo guardar en la base de datos`);
       throw err;
     }
   };
@@ -1076,7 +1086,7 @@ export default function App() {
   const handleAddMissingPageProductsToCloud = async () => {
     const missingFromCloud = SNEAKERS.filter((p) => !cloudProductIds.has(p.id));
     if (missingFromCloud.length === 0) {
-      showToast('Todos los productos de la página ya están en Firebase');
+      showToast('Todos los productos de la página ya están en la base de datos');
       return;
     }
     try {
@@ -1087,10 +1097,10 @@ export default function App() {
         return next;
       });
       setFirestoreSyncError(null);
-      showToast(`${missingFromCloud.length} productos de la página agregados a Firebase`);
+      showToast(`${missingFromCloud.length} productos de la página agregados a la base de datos`);
     } catch (err) {
       setFirestoreSyncError(formatSyncError(err));
-      showToast('No se pudieron subir a Firebase: revisa reglas en Firebase Console');
+      showToast('No se pudieron guardar en la base de datos');
     }
   };
 
@@ -1395,6 +1405,20 @@ export default function App() {
   );
 
   return (
+    <>
+    {tokenNuevaClave && (
+      <NuevaClaveView
+        token={tokenNuevaClave}
+        onCerrar={() => setTokenNuevaClave('')}
+        onListo={(esAdmin) => {
+          setTokenNuevaClave('');
+          showToast('Contraseña guardada. ¡Ya iniciaste sesión!');
+          if (esAdmin) {
+            window.location.hash = '#admin';
+          }
+        }}
+      />
+    )}
     <div
       className={
         activePage === 'admin'
@@ -1506,8 +1530,6 @@ export default function App() {
               onBulkEnableSizesByGender={handleBulkEnableSizesByGender}
               onRetryFirestoreSync={async () => {
                 setFirestoreSyncError(null);
-                await firebaseUser.reload().catch(() => {});
-                await firebaseUser.getIdToken(true).catch(() => {});
                 const verifiedNow = Boolean(auth.currentUser?.emailVerified);
                 setEmailVerifiedState(verifiedNow);
                 if (auth.currentUser) {
@@ -1518,13 +1540,13 @@ export default function App() {
                 if (!check.ok) {
                   setFirestoreSyncError(
                     check.permissionDenied
-                      ? 'Permisos de Firestore aún pendientes en Firebase Console'
-                      : check.message || 'No se pudo conectar con Firestore'
+                      ? 'Tu sesión no tiene permisos de administrador'
+                      : check.message || 'No se pudo conectar con la base de datos'
                   );
-                  showToast('Firestore sigue bloqueado: publica firestore.rules en Firebase Console');
+                  showToast('La base de datos no responde todavía');
                 } else {
                   setFirestoreSyncError(null);
-                  showToast('¡Firestore verificado! Ya puedes guardar productos en la nube');
+                  showToast('Base de datos conectada');
                 }
               }}
               onSendVerification={async () => {
@@ -1548,7 +1570,7 @@ export default function App() {
               onCreateManualOrder={(order) => {
                 handlePlaceOrder(order)
                   .then(() => showToast(`Venta #${order.id} registrada`))
-                  .catch(() => showToast(`No se pudo guardar la venta #${order.id} en Firebase`));
+                  .catch(() => showToast(`No se pudo guardar la venta #${order.id}`));
               }}
               onUpdateReservationStatus={handleUpdateReservationStatus}
               onDeleteReservation={handleDeleteReservation}
@@ -1793,11 +1815,7 @@ export default function App() {
         isOpen={bagOpen}
         items={cart}
         customerProfile={customerProfile}
-        googleUserUid={
-          firebaseUser?.providerData.some((p) => p.providerId === 'google.com')
-            ? firebaseUser.uid
-            : null
-        }
+        googleUserUid={firebaseUser && !firebaseUser.isAnonymous ? firebaseUser.uid : null}
         freeShippingThresholdCop={storeSettings.freeShippingThresholdCop}
         promoCode={storeSettings.promoCode}
         promoDiscountPercent={storeSettings.promoDiscountPercent}
@@ -1835,5 +1853,6 @@ export default function App() {
         </div>
       )}
     </div>
+    </>
   );
 }

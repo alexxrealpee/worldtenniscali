@@ -1,11 +1,12 @@
-import { uploadProductImageToStorage, uploadProductThumbnail } from '../lib/firebase';
+import { uploadProductImageToStorage, uploadProductThumbnail } from '../lib/tienda';
 import { Sneaker } from '../types/store';
 import { getProductImages, MAX_PRODUCT_IMAGES } from './productImages';
 
-/** Una foto es "externa" si vive fuera de Firebase Storage y fuera de esta tienda. */
+/** Una foto es "externa" si vive fuera de img.linnk.pro y fuera de esta tienda. */
 export function isExternalImage(url: string): boolean {
   if (!/^https?:\/\//i.test(url)) return false;
-  if (url.includes('firebasestorage.googleapis.com') || url.includes('.firebasestorage.app')) {
+  // Las de img.linnk.pro ya están en la tienda; las de Firebase se pasan con "Fotos en Hostinger"
+  if (url.includes('img.linnk.pro/') || url.includes('firebasestorage.googleapis.com') || url.includes('.firebasestorage.app')) {
     return false;
   }
   try {
@@ -61,7 +62,7 @@ export interface PhotoCopyResult {
 }
 
 /**
- * Descarga las fotos externas de los productos, las comprime y las sube a Firebase Storage.
+ * Descarga las fotos externas de los productos, las comprime y las sube a img.linnk.pro.
  * Las que fallan se dejan con su enlace original y se reportan.
  */
 export async function copyProductPhotosToStorage(

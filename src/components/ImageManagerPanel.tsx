@@ -11,7 +11,7 @@ import {
   overwriteStorageImage,
   publicStorageUrl,
   storagePathFromUrl,
-} from '../lib/firebase';
+} from '../lib/tienda';
 import { Order, Sneaker } from '../types/store';
 import { getProductImages } from '../utils/productImages';
 

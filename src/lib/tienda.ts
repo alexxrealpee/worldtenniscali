@@ -1,32 +1,6 @@
-import { Analytics, getAnalytics, isSupported as isAnalyticsSupported } from 'firebase/analytics';
-import { initializeApp } from 'firebase/app';
-import {
-  createUserWithEmailAndPassword,
-  getAuth,
-  GoogleAuthProvider,
-  linkWithPopup,
-  sendEmailVerification,
-  signInAnonymously,
-  signInWithCredential,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-  signInWithRedirect,
-  signOut,
-  updateProfile,
-  User,
-} from 'firebase/auth';
-import {
-  deleteObject,
-  getDownloadURL,
-  getMetadata,
-  getStorage,
-  listAll,
-  ref,
-  uploadBytesResumable,
-} from 'firebase/storage';
-import firebaseConfigJson from '../config/firebase.json';
+// Datos, cuentas y fotos de la tienda: todo en Hostinger (MySQL + img.linnk.pro), sin Firebase.
 import { getProductImages } from '../utils/productImages';
-import { api, sondear, usarAuth } from './apiDatos';
+import { api, sondear } from './apiDatos';
 import {
   CustomerProfile,
   DropReservation,
@@ -47,190 +21,86 @@ export const ADMIN_EMAILS: readonly string[] = [
 export function isAdminEmail(email: string | null | undefined): boolean {
   return !!email && ADMIN_EMAILS.includes(email.trim().toLowerCase());
 }
-export const MEDIA_STORAGE_BUCKET = 'gs://worldtenniscali-551d9.firebasestorage.app';
+/** Servidor de fotos de la tienda (img.linnk.pro, en Hostinger). */
+export const IMG_HOST = 'img.linnk.pro';
+// Nombres que muestra el panel donde antes decía "Firebase"
+export const firebaseProjectId = 'MySQL · Hostinger';
+export const firebaseStorageBucketUrl = IMG_HOST;
 
-const rawBucket =
-  import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || firebaseConfigJson.storageBucket;
-const normalizedBucketUrl = rawBucket.startsWith('gs://') ? rawBucket : `gs://${rawBucket}`;
+// ===================== Cuentas (correo y contraseña, invitados) =====================
 
-// En worldtenniscali.com el inicio de sesión con Google usa el propio dominio
-// (archivos en public/__/auth). Así Safari/iPhone no lo bloquea por ser de otro sitio.
-const SELF_HOSTED_AUTH_HOSTS = ['worldtenniscali.com', 'www.worldtenniscali.com'];
-const currentHostname = typeof window !== 'undefined' ? window.location.hostname : '';
+/** Usuario de la sesión (misma forma que usaba la tienda con Firebase). */
+export interface User {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  emailVerified: boolean;
+  isAnonymous: boolean;
+  admin?: boolean;
+}
 
-const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || firebaseConfigJson.apiKey,
-  authDomain: SELF_HOSTED_AUTH_HOSTS.includes(currentHostname)
-    ? currentHostname
-    : import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || firebaseConfigJson.authDomain,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || firebaseConfigJson.projectId,
-  storageBucket: rawBucket,
-  messagingSenderId:
-    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || firebaseConfigJson.messagingSenderId,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || firebaseConfigJson.appId,
-  measurementId:
-    import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || firebaseConfigJson.measurementId,
+type Oyente = (u: User | null) => void;
+const oyentes = new Set<Oyente>();
+let usuarioActual: User | null = null;
+let sesionLista = false;
+
+/** Objeto "auth" con la sesión actual (compatibilidad con el código existente). */
+export const auth = {
+  get currentUser(): User | null {
+    return usuarioActual;
+  },
 };
 
-export const firebaseApp = initializeApp(firebaseConfig);
-export const auth = getAuth(firebaseApp);
-// La API de datos (MySQL) usa la sesión de Firebase Auth
-usarAuth(auth);
-export const storage = getStorage(firebaseApp, normalizedBucketUrl);
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
-export const firebaseProjectId = firebaseConfig.projectId;
-export const firebaseStorageBucketUrl = normalizedBucketUrl;
+function fijarUsuario(u: User | null) {
+  usuarioActual = u;
+  sesionLista = true;
+  oyentes.forEach((f) => f(u));
+}
+
+async function cargarSesion() {
+  try {
+    const r = await api<{ user: User | null }>('/cuenta/sesion');
+    fijarUsuario(r.data?.user ?? null);
+  } catch {
+    fijarUsuario(null);
+  }
+}
+if (typeof window !== 'undefined') void cargarSesion();
+
+/** Avisa cada vez que cambia la sesión (también una vez al empezar). */
+export function onAuthStateChanged(_auth: unknown, cb: Oyente): () => void {
+  oyentes.add(cb);
+  if (sesionLista) cb(usuarioActual);
+  return () => {
+    oyentes.delete(cb);
+  };
+}
+
+async function cuenta(ruta: string, body: unknown): Promise<User> {
+  const r = await api<{ user: User }>(`/cuenta/${ruta}`, { method: 'POST', body });
+  const u = r.data?.user ?? null;
+  fijarUsuario(u);
+  if (!u) throw new Error('No se pudo iniciar sesión');
+  return u;
+}
 
 export function formatFirebaseAuthError(err: unknown): {
   message: string;
   needsConsoleSetup: boolean;
   currentHost: string;
+  needsPassword?: boolean;
 } {
   const raw = err instanceof Error ? err.message : String(err);
-  const currentHost =
-    typeof window !== 'undefined' ? window.location.hostname : '';
-
-  if (raw.includes('auth/operation-not-allowed')) {
-    return {
-      message: `Habilita el proveedor de Google y Correo/Contraseña en Firebase Console (${firebaseProjectId} → Authentication → Sign-in method).`,
-      needsConsoleSetup: true,
-      currentHost,
-    };
-  }
-  if (raw.includes('auth/unauthorized-domain')) {
-    return {
-      message: `El dominio "${currentHost}" aún no está autorizado en Firebase Console (${firebaseProjectId} → Authentication → Settings → Authorized domains).`,
-      needsConsoleSetup: true,
-      currentHost,
-    };
-  }
-  if (raw.includes('auth/popup-blocked')) {
-    return {
-      message: 'Tu navegador bloqueó la ventana emergente de Google. Permite pop-ups e inténtalo de nuevo.',
-      needsConsoleSetup: false,
-      currentHost,
-    };
-  }
-  if (raw.includes('auth/popup-closed-by-user') || raw.includes('auth/cancelled-popup-request')) {
-    return {
-      message: 'Cerraste la ventana de Google antes de completar el ingreso.',
-      needsConsoleSetup: false,
-      currentHost,
-    };
-  }
-  if (raw.includes('auth/email-already-in-use')) {
-    return {
-      message: 'Este correo ya tiene una cuenta registrada. Cambia a "Iniciar Sesión" para entrar.',
-      needsConsoleSetup: false,
-      currentHost,
-    };
-  }
-  if (raw.includes('auth/invalid-credential') || raw.includes('auth/wrong-password')) {
-    return {
-      message: 'Correo o contraseña incorrectos.',
-      needsConsoleSetup: false,
-      currentHost,
-    };
-  }
-  if (raw.includes('auth/user-not-found')) {
-    return {
-      message: 'No encontramos una cuenta con este correo. Usa "Crear Cuenta" o Google.',
-      needsConsoleSetup: false,
-      currentHost,
-    };
-  }
-  if (raw.includes('auth/weak-password')) {
-    return {
-      message: 'La contraseña debe tener al menos 6 caracteres.',
-      needsConsoleSetup: false,
-      currentHost,
-    };
-  }
-  if (raw.includes('auth/invalid-email')) {
-    return {
-      message: 'Ingresa un correo electrónico válido.',
-      needsConsoleSetup: false,
-      currentHost,
-    };
-  }
+  const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+  const limpio = raw.replace(/^permission-denied:\s*/, '');
   return {
-    message: `No se pudo completar el acceso: ${raw}`,
+    message: limpio || 'No se pudo completar el acceso.',
     needsConsoleSetup: false,
     currentHost,
+    needsPassword: /Crear o recuperar contraseña/.test(limpio),
   };
 }
 
-export let analytics: Analytics | null = null;
-if (typeof window !== 'undefined') {
-  void isAnalyticsSupported()
-    .then((supported) => {
-      if (supported) {
-        analytics = getAnalytics(firebaseApp);
-      }
-    })
-    .catch(() => {
-      // Analytics opcional cuando el entorno restringe cookies o almacenamiento
-    });
-}
-
-export enum OperationType {
-  CREATE = 'create',
-  UPDATE = 'update',
-  DELETE = 'delete',
-  LIST = 'list',
-  GET = 'get',
-  WRITE = 'write',
-}
-
-export interface FirestoreErrorInfo {
-  error: string;
-  operationType: OperationType;
-  path: string | null;
-  authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
-  };
-}
-
-export function handleFirestoreError(
-  error: unknown,
-  operationType: OperationType,
-  path: string | null,
-  rethrow = true
-): FirestoreErrorInfo {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
-    },
-    operationType,
-    path,
-  };
-  console.warn('Firestore Error: ', JSON.stringify(errInfo));
-  if (rethrow) {
-    throw new Error(JSON.stringify(errInfo));
-  }
-  return errInfo;
-}
-
-/** Comprueba que la base de datos (MySQL) responde. */
 export async function testFirestoreConnection(): Promise<{
   connected: boolean;
   errorMessage?: string;
@@ -259,34 +129,24 @@ export async function verifyFirestoreProductsAccess(): Promise<{
 }
 
 export async function checkIsAdminUser(user: User | null): Promise<boolean> {
-  if (!user || !user.email) return false;
-  return isAdminEmail(user.email);
+  return Boolean(user && !user.isAnonymous && user.admin);
 }
 
-/** Antes registraba al admin en Firestore; con MySQL el servidor revisa el correo en cada petición. */
+/** Ya no hace falta (el servidor revisa el correo en cada petición). */
 export async function ensureAdminRecordInFirestore(_user: User): Promise<void> {}
 
 export async function signInAdminWithEmail(email: string, password: string) {
-  return signInWithEmailAndPassword(auth, email.trim(), password);
+  return { user: await cuenta('entrar', { email: email.trim(), password }) };
 }
 
-export async function registerAdminWithEmail(
-  email: string,
-  password: string,
-  displayName = 'Administrador WORLDTENNISCALI'
-) {
-  const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-  await updateProfile(cred.user, { displayName });
-  try {
-    await sendEmailVerification(cred.user);
-  } catch {
-    // No bloquear el registro si el envío automático de correo falla
-  }
-  return cred;
+/** Los administradores crean su contraseña con el enlace por correo (no se registran directo). */
+export async function registerAdminWithEmail(email: string, _password: string, _displayName?: string) {
+  await sendPasswordLink(email);
+  throw new Error('Te enviamos un enlace a tu correo para crear la contraseña del panel.');
 }
 
 export async function signInCustomerWithEmail(email: string, password: string) {
-  return signInWithEmailAndPassword(auth, email.trim(), password);
+  return { user: await cuenta('entrar', { email: email.trim(), password }) };
 }
 
 export async function registerCustomerWithEmail(input: {
@@ -300,16 +160,9 @@ export async function registerCustomerWithEmail(input: {
 }): Promise<{ user: User; profile: CustomerProfile }> {
   const cleanEmail = input.email.trim().slice(0, 160);
   const cleanName = input.fullName.trim().slice(0, 160);
-  const cred = await createUserWithEmailAndPassword(auth, cleanEmail, input.password);
-  await updateProfile(cred.user, { displayName: cleanName });
-  try {
-    await sendEmailVerification(cred.user);
-  } catch {
-    // No bloquear el registro si falla el envío automático
-  }
-
+  const user = await cuenta('registro', { fullName: cleanName, email: cleanEmail, password: input.password });
   const profile: CustomerProfile = {
-    uid: cred.user.uid,
+    uid: user.uid,
     fullName: cleanName,
     email: cleanEmail,
     phone: (input.phone ?? '').trim().slice(0, 40),
@@ -319,59 +172,47 @@ export async function registerCustomerWithEmail(input: {
     role: 'customer',
     createdAt: new Date().toISOString(),
   };
-
   try {
     await saveCustomerProfileToFirestore(profile);
   } catch {
-    // El perfil queda respaldado localmente si Firestore aún no tiene reglas publicadas
+    // El perfil se puede completar después
   }
+  return { user, profile };
+}
 
-  return { user: cred.user, profile };
+/** Envía el enlace para crear o recuperar la contraseña. */
+export async function sendPasswordLink(email: string): Promise<void> {
+  await api('/cuenta/olvido', { method: 'POST', body: { email: email.trim() } });
+}
+
+/** Guarda la contraseña nueva con el código del enlace y deja la sesión iniciada. */
+export async function setNewPassword(token: string, password: string): Promise<User> {
+  return cuenta('nueva-clave', { token, password });
 }
 
 /**
- * Comprar sin registrarse: si no hay sesión se crea una sesión de invitado (anónima).
+ * Comprar sin registrarse: si no hay sesión se crea una de invitado.
  * Con ella el cliente puede subir su comprobante y ver "Mis pedidos" en este dispositivo.
  */
 export async function ensureCheckoutUser(): Promise<string> {
-  if (auth.currentUser) return auth.currentUser.uid;
-  const cred = await signInAnonymously(auth);
-  return cred.user.uid;
+  if (usuarioActual) return usuarioActual.uid;
+  return (await cuenta('invitado', {})).uid;
 }
 
-export async function signInWithGooglePopup() {
-  // Invitado que entra con Google: se conserva la misma cuenta para no perder sus pedidos
-  const current = auth.currentUser;
-  if (current?.isAnonymous) {
-    try {
-      return await linkWithPopup(current, googleProvider);
-    } catch (error) {
-      const code = (error as { code?: string })?.code ?? '';
-      if (code === 'auth/credential-already-in-use' || code === 'auth/email-already-in-use') {
-        const credential = GoogleAuthProvider.credentialFromError(error as never);
-        if (credential) return await signInWithCredential(auth, credential);
-      }
-      if (code !== 'auth/popup-blocked' && code !== 'auth/operation-not-supported-in-this-environment') throw error;
-    }
-  }
-  try {
-    return await signInWithPopup(auth, googleProvider);
-  } catch (error) {
-    // Si el navegador bloquea la ventana emergente, se abre Google en la misma pestaña
-    const code = (error as { code?: string })?.code ?? '';
-    if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
-      await signInWithRedirect(auth, googleProvider);
-    }
-    throw error;
-  }
+/** Ya no hay ingreso con Google. */
+export async function signInWithGooglePopup(): Promise<never> {
+  throw new Error('El ingreso con Google ya no está disponible: entra con tu correo y contraseña.');
 }
 
-export async function sendAdminVerificationEmail(user: User) {
-  return sendEmailVerification(user);
-}
+/** El correo se confirma con el enlace; no hace falta un correo de verificación aparte. */
+export async function sendAdminVerificationEmail(_user: User): Promise<void> {}
 
 export async function signOutFirebase() {
-  return signOut(auth);
+  try {
+    await api('/cuenta/salir', { method: 'POST', body: {} });
+  } finally {
+    fijarUsuario(null);
+  }
 }
 
 export async function getCustomerProfileFromFirestore(
@@ -755,12 +596,12 @@ export function normalizeProductForStore(product: Sneaker): Sneaker {
 export async function notifyNewOrder(orderId: string, reason: 'comprobante' = 'comprobante'): Promise<void> {
   try {
     if (typeof window === 'undefined' || !/worldtenniscali\.com$/i.test(window.location.hostname)) return;
-    const token = await auth.currentUser?.getIdToken();
-    if (!token) return;
+    if (!auth.currentUser) return;
     await fetch('/api/notify/order.php', {
       method: 'POST',
       keepalive: true,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ orderId, reason }),
     });
   } catch {
@@ -783,8 +624,7 @@ export async function uploadPaymentProof(
   file: File,
   onStage?: (stage: 'compressing' | 'uploading' | 'saving', percent?: number) => void
 ): Promise<{ url: string; uploadedAt: string; originalBytes: number; compressedBytes: number }> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Inicia sesión para subir el comprobante.');
+  if (!auth.currentUser) throw new Error('Inicia sesión para subir el comprobante.');
   if (!file.type.startsWith('image/')) throw new Error('El comprobante debe ser una imagen (foto o captura).');
 
   onStage?.('compressing');
@@ -794,43 +634,23 @@ export async function uploadPaymentProof(
   }
   if (blob.size > 3 * 1024 * 1024) throw new Error('La imagen es demasiado pesada (máximo 3 MB).');
 
-  const ext = mimeType === 'image/webp' ? 'webp' : mimeType === 'image/png' ? 'png' : 'jpg';
-  const safeId = orderId.replace(/[^A-Za-z0-9_-]/g, '');
-  const fileRef = ref(storage, `payment-proofs/${user.uid}/${safeId}-${Date.now()}.${ext}`);
-
   onStage?.('uploading', 0);
-  await new Promise<void>((resolve, reject) => {
-    const task = uploadBytesResumable(fileRef, blob, { contentType: mimeType });
-    task.on(
-      'state_changed',
-      (snap) => onStage?.('uploading', Math.round((snap.bytesTransferred / Math.max(1, snap.totalBytes)) * 100)),
-      reject,
-      () => resolve()
-    );
-  });
-  const url = await getDownloadURL(fileRef);
-
+  const r = await enviarImagen(`/pedidos/${encodeURIComponent(orderId)}/comprobante-foto`, blob, `comprobante-${orderId}`, (p) =>
+    onStage?.('uploading', p)
+  );
   onStage?.('saving');
-  const uploadedAt = new Date().toISOString();
-  await api(`/pedidos/${encodeURIComponent(orderId)}/comprobante`, {
-    method: 'PATCH',
-    body: { paymentProofUrl: url, paymentProofAt: uploadedAt },
-  });
   // Correo a la tienda: el pedido ya tiene comprobante
   void notifyNewOrder(orderId, 'comprobante');
-  return { url, uploadedAt, originalBytes: stats.originalBytes, compressedBytes: stats.compressedBytes };
+  return {
+    url: r.url,
+    uploadedAt: r.uploadedAt ?? new Date().toISOString(),
+    originalBytes: stats.originalBytes,
+    compressedBytes: stats.compressedBytes,
+  };
 }
 
-/** Elimina el pedido (solo admin) y, si tiene, la foto del comprobante. */
 export async function deleteOrderFromFirestore(order: Pick<Order, 'id' | 'paymentProofUrl'>): Promise<void> {
   await api(`/admin/pedidos/${encodeURIComponent(order.id)}`, { method: 'DELETE' });
-  if (order.paymentProofUrl && isStorageUrl(order.paymentProofUrl)) {
-    try {
-      await deleteObject(ref(storage, order.paymentProofUrl));
-    } catch {
-      // El pedido ya se borró; un archivo huérfano no bloquea
-    }
-  }
 }
 
 export async function updateOrderStatusInFirestore(
@@ -1057,47 +877,47 @@ function storageSlug(hint: string): string {
   );
 }
 
-/** Sube un blob ya comprimido a sneakers/ y devuelve su URL de descarga. */
-export function uploadImageBlobToStorage(
+/**
+ * Envía una imagen al servidor (que la sube a img.linnk.pro). Usa XMLHttpRequest para mostrar el avance.
+ */
+function enviarImagen(
+  ruta: string,
+  blob: Blob,
+  nombre: string,
+  onProgress?: (percent: number) => void
+): Promise<{ url: string; path?: string; uploadedAt?: string }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api${ruta}${ruta.includes('?') ? '&' : '?'}nombre=${encodeURIComponent(nombre)}`);
+    xhr.setRequestHeader('Content-Type', blob.type || 'image/webp');
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) onProgress?.(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => {
+      let data: { url?: string; path?: string; uploadedAt?: string; error?: string } = {};
+      try {
+        data = JSON.parse(xhr.responseText || '{}');
+      } catch {
+        data = {};
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && data.url) resolve(data as { url: string });
+      else reject(new Error(data.error || `No se pudo subir la imagen (HTTP ${xhr.status})`));
+    };
+    xhr.onerror = () => reject(new Error('Sin conexión: no se pudo subir la imagen'));
+    xhr.send(blob);
+  });
+}
+
+/** Sube un blob ya comprimido (foto de producto) y devuelve su URL en img.linnk.pro. */
+export async function uploadImageBlobToStorage(
   blob: Blob,
   hint: string,
   onProgress?: (percent: number) => void
 ): Promise<string> {
   if (blob.size <= 0 || blob.size > MAX_IMAGE_BYTES) {
-    return Promise.reject(new Error('La imagen comprimida supera los 5 MB permitidos.'));
+    throw new Error('La imagen comprimida supera los 5 MB permitidos.');
   }
-  const extMap: Record<string, string> = {
-    'image/jpeg': 'jpg',
-    'image/png': 'png',
-    'image/webp': 'webp',
-    'image/avif': 'avif',
-  };
-  const ext = extMap[blob.type] || 'webp';
-  const unique = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
-  const storageRef = ref(storage, `sneakers/${storageSlug(hint)}-${unique}.${ext}`);
-
-  return new Promise<string>((resolve, reject) => {
-    const uploadTask = uploadBytesResumable(storageRef, blob, {
-      contentType: blob.type || 'image/webp',
-      cacheControl: 'public, max-age=31536000, immutable',
-    });
-    uploadTask.on(
-      'state_changed',
-      (snapshot) => {
-        if (snapshot.totalBytes > 0) {
-          onProgress?.(Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100));
-        }
-      },
-      reject,
-      async () => {
-        try {
-          resolve(await getDownloadURL(uploadTask.snapshot.ref));
-        } catch (err) {
-          reject(err);
-        }
-      }
-    );
-  });
+  return (await enviarImagen('/admin/imagenes', blob, storageSlug(hint), onProgress)).url;
 }
 
 function validateInputImage(file: Blob) {
@@ -1127,12 +947,10 @@ export async function uploadProductThumbnail(source: Blob, productHint = 'sneake
   return uploadImageBlobToStorage(blob, `thumb-${productHint}`);
 }
 
-/** Descarga una imagen (requiere CORS habilitado en el bucket para URLs de Storage). */
+/** Descarga una imagen para comprimirla en el navegador (a través del servidor de la tienda). */
 export async function downloadImageBlob(url: string): Promise<Blob> {
-  const path = storagePathFromUrl(url);
-  // En la tienda publicada las fotos de Storage se leen a través del servidor propio (sin CORS)
-  if (path && path.startsWith('sneakers/') && typeof window !== 'undefined' && /worldtenniscali\.com$/i.test(window.location.hostname)) {
-    const res = await fetch(`/api/img/get.php?path=${encodeURIComponent(path)}`, { cache: 'no-store' });
+  if (isStorageUrl(url)) {
+    const res = await fetch(`/api/admin/imagen?url=${encodeURIComponent(url)}`, { cache: 'no-store' });
     if (res.ok) return res.blob();
   }
   const res = await fetch(url, { mode: 'cors', credentials: 'omit', cache: 'no-store' });
@@ -1140,48 +958,45 @@ export async function downloadImageBlob(url: string): Promise<Blob> {
   return res.blob();
 }
 
-/** Ruta interna (sneakers/archivo.webp) a partir de una URL de descarga de Storage. */
+/**
+ * Ruta del archivo a partir de su URL: en img.linnk.pro es la ruta de la URL
+ * (p. ej. productos_worldtenniscali/2026/12/foto.webp). Las fotos que aún estén en Firebase
+ * también se reconocen (hasta que se muden).
+ */
 export function storagePathFromUrl(url: string): string | null {
-  const match = url.match(/\/o\/([^?]+)/);
-  if (!match || !url.includes('firebasestorage')) return null;
   try {
-    return decodeURIComponent(match[1]);
+    const u = new URL(url);
+    if (u.host === IMG_HOST) return decodeURIComponent(u.pathname.replace(/^\/+/, '')) || null;
+    if (u.host === 'firebasestorage.googleapis.com') {
+      const m = u.pathname.match(/\/o\/(.+)$/);
+      return m ? `firebase:${decodeURIComponent(m[1])}` : null;
+    }
   } catch {
     return null;
   }
+  return null;
 }
 
 export function isStorageUrl(url: string): boolean {
   return storagePathFromUrl(url) !== null;
 }
 
-export async function listStoredProductImages(): Promise<StoredMediaItem[]> {
-  const folderRef = ref(storage, 'sneakers');
-  const res = await listAll(folderRef);
-  const items = await Promise.all(
-    res.items.map(async (itemRef) => ({
-      name: itemRef.name,
-      fullPath: itemRef.fullPath,
-      url: await getDownloadURL(itemRef),
-    }))
-  );
-  return items;
-}
-
-export async function deleteStoredProductImage(fullPath: string): Promise<void> {
-  if (!fullPath.startsWith('sneakers/')) {
-    throw new Error('Ruta de archivo no permitida.');
-  }
-  await deleteObject(ref(storage, fullPath));
-}
-
-
-// ===================== Gestor de imágenes (peso y reemplazo en la misma dirección) =====================
-
-/** URL pública de un archivo de sneakers/ (lectura pública), sin pedir token. */
+/** URL pública de un archivo a partir de su ruta. */
 export function publicStorageUrl(path: string): string {
-  const bucket = storage.app.options.storageBucket || firebaseStorageBucketUrl.replace(/^gs:\/\//, '');
-  return `https://firebasestorage.googleapis.com/v0/b/${bucket}/o/${encodeURIComponent(path)}?alt=media`;
+  if (path.startsWith('firebase:')) {
+    return `https://firebasestorage.googleapis.com/v0/b/worldtenniscali-551d9.firebasestorage.app/o/${encodeURIComponent(path.slice(9))}?alt=media`;
+  }
+  return `https://${IMG_HOST}/${path.split('/').map(encodeURIComponent).join('/')}`;
+}
+
+export async function listStoredProductImages(): Promise<StoredMediaItem[]> {
+  const r = await api<{ imagenes: { ruta: string; url: string; nombre: string }[] }>('/admin/imagenes');
+  return (r.data?.imagenes ?? []).map((i) => ({ name: i.ruta.split('/').pop() || i.ruta, fullPath: i.ruta, url: i.url }));
+}
+
+/** Quita la foto de la lista del panel (el archivo queda en img.linnk.pro). */
+export async function deleteStoredProductImage(fullPath: string): Promise<void> {
+  await api(`/admin/imagenes?ruta=${encodeURIComponent(fullPath)}`, { method: 'DELETE' });
 }
 
 export interface StorageFileInfo {
@@ -1192,38 +1007,29 @@ export interface StorageFileInfo {
 
 /** Peso y tipo de un archivo (no descarga la imagen). */
 export async function getStorageFileInfo(path: string): Promise<StorageFileInfo> {
-  const meta = await getMetadata(ref(storage, path));
-  return { size: meta.size, contentType: meta.contentType || '', updated: meta.updated };
+  if (path.startsWith('firebase:')) {
+    const h = await fetch(publicStorageUrl(path), { method: 'HEAD' });
+    return { size: Number(h.headers.get('content-length')) || 0, contentType: h.headers.get('content-type') || '', updated: '' };
+  }
+  const d = (await api<{ bytes: number; tipo: string; actualizado: string }>(`/admin/imagenes/info?ruta=${encodeURIComponent(path)}`)).data;
+  return { size: Number(d?.bytes) || 0, contentType: d?.tipo || '', updated: String(d?.actualizado || '') };
 }
 
-/** Todas las rutas de archivos en la carpeta de productos. */
+/** Todas las rutas de fotos registradas en la tienda. */
 export async function listProductStoragePaths(): Promise<string[]> {
-  const res = await listAll(ref(storage, 'sneakers'));
-  return res.items.map((i) => i.fullPath);
+  return (await listStoredProductImages()).map((i) => i.fullPath);
 }
 
 /**
- * Reemplaza el archivo en la MISMA ruta (el producto sigue apuntando al mismo archivo).
- * Devuelve la URL de descarga resultante (normalmente la misma).
+ * Reemplaza una foto por otra (por ejemplo, la versión más liviana): se sube la nueva
+ * y el servidor cambia el enlace en todos los productos y pedidos que la usaban.
+ * Devuelve la URL nueva.
  */
-export function overwriteStorageImage(path: string, blob: Blob): Promise<string> {
-  if (!path.startsWith('sneakers/')) return Promise.reject(new Error('Ruta de archivo no permitida.'));
+export async function overwriteStorageImage(path: string, blob: Blob): Promise<string> {
   if (blob.size <= 0 || blob.size > MAX_IMAGE_BYTES) {
-    return Promise.reject(new Error('La imagen comprimida supera los 5 MB permitidos.'));
+    throw new Error('La imagen comprimida supera los 5 MB permitidos.');
   }
-  const fileRef = ref(storage, path);
-  return new Promise<string>((resolve, reject) => {
-    const task = uploadBytesResumable(fileRef, blob, {
-      contentType: blob.type || 'image/webp',
-      // Caché corta: los navegadores toman la versión liviana pronto
-      cacheControl: 'public, max-age=86400',
-    });
-    task.on('state_changed', undefined, reject, async () => {
-      try {
-        resolve(await getDownloadURL(fileRef));
-      } catch (err) {
-        reject(err);
-      }
-    });
-  });
+  const vieja = publicStorageUrl(path);
+  const nombre = path.split('/').pop()?.replace(/\.[a-z0-9]+$/i, '') || 'foto';
+  return (await enviarImagen(`/admin/imagenes/reemplazar?url=${encodeURIComponent(vieja)}`, blob, nombre)).url;
 }

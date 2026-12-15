@@ -101,18 +101,18 @@ export function ProductImportDialog({ products, onImport, onClose }: ProductImpo
         );
         toSave = copy.products;
         setPhotoFailures(copy.failed);
-        photoNote = ` ${copy.copied} fotos copiadas a Firebase Storage${
+        photoNote = ` ${copy.copied} fotos copiadas a img.linnk.pro${
           copy.failed.length ? `, ${copy.failed.length} quedaron enlazadas al sitio original` : ''
         }.`;
       }
       setProgress({ saved: 0, total: toSave.length });
       await onImport(toSave, (saved, total) => setProgress({ saved, total }));
-      setDone(`${toSave.length} productos guardados en Firebase.${photoNote}`);
+      setDone(`${toSave.length} productos guardados en la base de datos.${photoNote}`);
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err);
       setImportError(
         raw.includes('permission') || raw.includes('insufficient')
-          ? 'Firebase rechazó la escritura. Inicia sesión como administrador (Google o correo verificado).'
+          ? 'No se pudo guardar. Inicia sesión como administrador.'
           : `Se detuvo la importación: ${raw}`
       );
     } finally {
@@ -296,7 +296,7 @@ export function ProductImportDialog({ products, onImport, onClose }: ProductImpo
                     className="h-4 w-4 mt-0.5 accent-black"
                   />
                   <span>
-                    <b>Copiar las {externalPhotos} fotos a Firebase Storage</b>
+                    <b>Copiar las {externalPhotos} fotos a img.linnk.pro</b>
                     <span className="block text-[#5E5E5E]">
                       Las descarga del sitio original (p. ej. tu WordPress), las comprime y las guarda en
                       tu Storage, así no dependen de ese sitio. Sin marcar, quedan enlazadas.
@@ -308,7 +308,7 @@ export function ProductImportDialog({ products, onImport, onClose }: ProductImpo
               {photoProgress && (
                 <div className="space-y-1">
                   <div className="flex justify-between font-mono font-bold">
-                    <span>Copiando fotos a Firebase Storage…</span>
+                    <span>Copiando fotos a img.linnk.pro…</span>
                     <span>
                       {photoProgress.done}/{photoProgress.total}
                     </span>
@@ -340,7 +340,7 @@ export function ProductImportDialog({ products, onImport, onClose }: ProductImpo
               {progress && (
                 <div className="space-y-1">
                   <div className="flex justify-between font-mono font-bold">
-                    <span>Guardando en Firebase por lotes…</span>
+                    <span>Guardando en la base de datos por lotes…</span>
                     <span>
                       {progress.saved}/{progress.total} ({pct}%)
                     </span>
