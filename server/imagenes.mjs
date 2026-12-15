@@ -7,6 +7,7 @@
 // Variables de entorno: IMG_API_KEY (clave de la tienda en upload.php), IMG_UPLOAD_URL (opcional)
 import crypto from 'node:crypto';
 import express from 'express';
+import { olvidarCatalogo } from './datos.mjs';
 
 const IMG_HOST = 'img.linnk.pro';
 const IMG_UPLOAD_URL = () => process.env.IMG_UPLOAD_URL || `https://${IMG_HOST}/upload.php`;
@@ -131,6 +132,7 @@ export function rutasImagenes({ db, verificar }) {
           const nuevo = cambiar(row.v);
           if (nuevo !== row.v) {
             await db().query(`UPDATE ${tabla} SET ${col} = ? WHERE ${clave} = ?`, [nuevo, row.k]);
+            if (tabla === 'ajustes' && row.k === 'catalogo') olvidarCatalogo();
             n++;
           }
         }

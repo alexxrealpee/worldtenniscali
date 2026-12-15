@@ -200,6 +200,10 @@ async function guardarProducto(p) {
 // Se guarda ya armado en ajustes.catalogo; la respuesta lleva ETag para que el navegador no
 // lo vuelva a descargar si no cambió.
 let catalogoCache = null; // { etag, cuerpo, hash }
+// Lo llama imagenes.mjs cuando cambia direcciones de fotos dentro del catálogo guardado
+export function olvidarCatalogo() {
+  catalogoCache = null;
+}
 async function catalogoActual() {
   if (catalogoCache) return catalogoCache;
   const c = await leerAjuste('catalogo');
