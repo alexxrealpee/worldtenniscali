@@ -16,35 +16,6 @@ import {
   User,
 } from 'firebase/auth';
 import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocFromCache,
-  getDocFromServer,
-  getDocsFromServer,
-  getFirestore,
-  initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
-  limit,
-  onSnapshot,
-  query,
-  orderBy,
-  startAfter,
-  getDocs,
-  getCountFromServer,
-  getAggregateFromServer,
-  sum,
-  count,
-  QueryDocumentSnapshot,
-  DocumentData,
-  setDoc,
-  updateDoc,
-  where,
-  writeBatch,
-} from 'firebase/firestore';
-import {
   deleteObject,
   getDownloadURL,
   getMetadata,
@@ -55,6 +26,7 @@ import {
 } from 'firebase/storage';
 import firebaseConfigJson from '../config/firebase.json';
 import { getProductImages } from '../utils/productImages';
+import { api, sondear, usarAuth } from './apiDatos';
 import {
   CustomerProfile,
   DropReservation,
@@ -101,19 +73,9 @@ const firebaseConfig = {
 };
 
 export const firebaseApp = initializeApp(firebaseConfig);
-// Caché persistente (IndexedDB): lo que ya se leyó no se vuelve a cobrar si no cambió
-function createFirestore() {
-  try {
-    return initializeFirestore(firebaseApp, {
-      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
-    });
-  } catch {
-    // Navegadores sin IndexedDB (p. ej. modo privado antiguo): caché en memoria
-    return getFirestore(firebaseApp);
-  }
-}
-export const db = createFirestore();
 export const auth = getAuth(firebaseApp);
+// La API de datos (MySQL) usa la sesión de Firebase Auth
+usarAuth(auth);
 export const storage = getStorage(firebaseApp, normalizedBucketUrl);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -268,21 +230,16 @@ export function handleFirestoreError(
   return errInfo;
 }
 
+/** Comprueba que la base de datos (MySQL) responde. */
 export async function testFirestoreConnection(): Promise<{
   connected: boolean;
   errorMessage?: string;
 }> {
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-    return { connected: true };
+    const r = await api<{ ok: boolean }>('/estado', { sinSesion: true });
+    return { connected: Boolean(r.data?.ok) };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (message.includes('the client is offline')) {
-      console.error(`Por favor verifica tu configuración de Firebase (${firebaseProjectId}).`);
-      return { connected: false, errorMessage: message };
-    }
-    // Si responde con permission-denied significa que sí hay conexión al servidor de Firestore
-    return { connected: true };
+    return { connected: false, errorMessage: error instanceof Error ? error.message : String(error) };
   }
 }
 
@@ -293,48 +250,21 @@ export async function verifyFirestoreProductsAccess(): Promise<{
   message?: string;
 }> {
   try {
-    const snap = await getDocsFromServer(query(collection(db, 'products'), limit(1)));
-    return { ok: true, permissionDenied: false, count: snap.size };
+    const r = await api<{ productos: number }>('/estado', { sinSesion: true });
+    return { ok: true, permissionDenied: false, count: Number(r.data?.productos) || 0 };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    const permissionDenied =
-      message.includes('permission') || message.includes('Missing or insufficient');
-    return { ok: false, permissionDenied, count: 0, message };
+    return { ok: false, permissionDenied: message.includes('permission'), count: 0, message };
   }
 }
 
 export async function checkIsAdminUser(user: User | null): Promise<boolean> {
   if (!user || !user.email) return false;
-  if (isAdminEmail(user.email)) {
-    return true;
-  }
-  try {
-    const adminSnap = await getDoc(doc(db, 'admins', user.uid));
-    return adminSnap.exists();
-  } catch {
-    return false;
-  }
+  return isAdminEmail(user.email);
 }
 
-export async function ensureAdminRecordInFirestore(user: User): Promise<void> {
-  if (!user.email) return;
-  if (!isAdminEmail(user.email)) return;
-  if (!user.emailVerified) return;
-
-  try {
-    await setDoc(
-      doc(db, 'admins', user.uid),
-      {
-        email: user.email.trim().toLowerCase(),
-        role: 'admin',
-        updatedAt: new Date().toISOString(),
-      },
-      { merge: true }
-    );
-  } catch {
-    // No bloquear sesión si firestore.rules aún no se ha publicado en consola
-  }
-}
+/** Antes registraba al admin en Firestore; con MySQL el servidor revisa el correo en cada petición. */
+export async function ensureAdminRecordInFirestore(_user: User): Promise<void> {}
 
 export async function signInAdminWithEmail(email: string, password: string) {
   return signInWithEmailAndPassword(auth, email.trim(), password);
@@ -447,102 +377,58 @@ export async function signOutFirebase() {
 export async function getCustomerProfileFromFirestore(
   uid: string
 ): Promise<{ profile: CustomerProfile | null; permissionDenied: boolean }> {
-  const path = `customers/${uid}`;
   try {
-    const snap = await getDoc(doc(db, 'customers', uid));
-    return {
-      profile: snap.exists() ? (snap.data() as CustomerProfile) : null,
-      permissionDenied: false,
-    };
+    if (!auth.currentUser || auth.currentUser.uid !== uid) return { profile: null, permissionDenied: false };
+    const r = await api<{ profile: CustomerProfile | null }>('/cliente/perfil');
+    return { profile: r.data?.profile ?? null, permissionDenied: false };
   } catch (error) {
-    const info = handleFirestoreError(error, OperationType.GET, path, false);
-    const permissionDenied =
-      info.error.includes('permission') || info.error.includes('Missing or insufficient');
-    return { profile: null, permissionDenied };
+    const msg = error instanceof Error ? error.message : String(error);
+    return { profile: null, permissionDenied: msg.includes('permission') };
   }
 }
 
 export async function saveCustomerProfileToFirestore(
   profile: CustomerProfile
 ): Promise<void> {
-  const path = `customers/${profile.uid}`;
-  const sanitized: CustomerProfile = {
-    uid: profile.uid.slice(0, 128),
-    fullName: profile.fullName.trim().slice(0, 160) || 'Cliente WORLDTENNISCALI',
-    email: profile.email.trim().slice(0, 160),
-    phone: (profile.phone || '').trim().slice(0, 40),
-    city: (profile.city || 'Cali').trim().slice(0, 80),
-    address: (profile.address || '').trim().slice(0, 240),
-    preferredColSize: (profile.preferredColSize || '41').trim().slice(0, 16),
-    role: 'customer',
-    createdAt: profile.createdAt.slice(0, 64),
-    ...(profile.updatedAt ? { updatedAt: profile.updatedAt.slice(0, 64) } : {}),
-  };
-
-  try {
-    await setDoc(doc(db, 'customers', profile.uid), stripUndefined({ ...sanitized }), {
-      merge: true,
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
+  await api('/cliente/perfil', { method: 'PUT', body: profile });
 }
 
 export function subscribeCustomerOrders(
-  uid: string,
+  _uid: string,
   onData: (orders: Order[]) => void,
   onError: (err: unknown) => void
 ) {
-  const path = 'orders';
-  const q = query(collection(db, path), where('userId', '==', uid));
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const list = snapshot.docs.map((d) => d.data() as Order);
-      onData(list);
-    },
-    (error) => {
-      handleFirestoreError(error, OperationType.LIST, path, false);
-      onError(error);
-    }
+  return sondear(
+    async () => (await api<{ orders: Order[] }>('/cliente/pedidos')).data?.orders ?? [],
+    20000,
+    onData,
+    onError
   );
 }
 
 export function subscribeCustomerReservations(
-  uid: string,
+  _uid: string,
   onData: (reservations: DropReservation[]) => void,
   onError: (err: unknown) => void
 ) {
-  const path = 'reservations';
-  const q = query(collection(db, path), where('userId', '==', uid));
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const list = snapshot.docs.map((d) => d.data() as DropReservation);
-      onData(list);
-    },
-    (error) => {
-      handleFirestoreError(error, OperationType.LIST, path, false);
-      onError(error);
-    }
+  return sondear(
+    async () => (await api<{ reservations: DropReservation[] }>('/cliente/reservas')).data?.reservations ?? [],
+    30000,
+    onData,
+    onError
   );
 }
 
+/** Respaldo: todos los productos (solo si aún no hay catálogo publicado). */
 export function subscribePublicProducts(
   onData: (products: Sneaker[]) => void,
   onError: (err: unknown) => void
 ) {
-  const path = 'products';
-  return onSnapshot(
-    collection(db, path),
-    (snapshot) => {
-      const list = snapshot.docs.map((d) => d.data() as Sneaker);
-      onData(list);
-    },
-    (error) => {
-      handleFirestoreError(error, OperationType.LIST, path, false);
-      onError(error);
-    }
+  return sondear(
+    async () => (await api<{ products: Sneaker[] }>('/productos', { sinSesion: true })).data?.products ?? [],
+    120000,
+    onData,
+    onError
   );
 }
 
@@ -550,16 +436,18 @@ export function subscribeStoreSettings(
   onData: (settings: StoreSettings | null) => void,
   onError: (err: unknown) => void
 ) {
-  const path = 'settings/store';
-  return onSnapshot(
-    doc(db, 'settings', 'store'),
-    (snapshot) => {
-      onData(snapshot.exists() ? (snapshot.data() as StoreSettings) : null);
+  let ultimo = '';
+  return sondear(
+    async () => {
+      const s = (await api<{ settings: StoreSettings | null }>('/ajustes/tienda', { sinSesion: true })).data?.settings ?? null;
+      const firma = JSON.stringify(s);
+      if (firma === ultimo) return undefined; // sin cambios: no se avisa
+      ultimo = firma;
+      return s;
     },
-    (error) => {
-      handleFirestoreError(error, OperationType.GET, path, false);
-      onError(error);
-    }
+    120000,
+    onData,
+    onError
   );
 }
 
@@ -574,82 +462,69 @@ export interface MetaIntegrationSettings {
 
 export async function fetchMetaIntegration(): Promise<MetaIntegrationSettings | null> {
   try {
-    const snap = await getDoc(doc(db, 'integrations', 'meta'));
-    return snap.exists() ? (snap.data() as MetaIntegrationSettings) : null;
+    return (await api<{ meta: MetaIntegrationSettings | null }>('/integraciones/meta', { sinSesion: true })).data?.meta ?? null;
   } catch {
     return null;
   }
 }
 
 export async function saveMetaIntegration(settings: MetaIntegrationSettings): Promise<void> {
-  const data: MetaIntegrationSettings = {
-    pixelId: settings.pixelId.replace(/\D/g, ''),
-    enabled: !!settings.enabled,
-    domainVerification: (settings.domainVerification ?? '').trim(),
-    updatedAt: new Date().toISOString(),
-    updatedBy: auth.currentUser?.email ?? '',
-  };
-  try {
-    await setDoc(doc(db, 'integrations', 'meta'), data);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'integrations/meta');
-  }
+  await api('/admin/integraciones/meta', {
+    method: 'PUT',
+    body: {
+      pixelId: settings.pixelId.replace(/\D/g, ''),
+      enabled: !!settings.enabled,
+      domainVerification: (settings.domainVerification ?? '').trim(),
+    },
+  });
 }
 
 export const ORDERS_PAGE_SIZE = 5;
-export type OrderCursor = QueryDocumentSnapshot<DocumentData>;
+/** Marca del último pedido de la página (para pedir los más antiguos). */
+export type OrderCursor = { createdTs: number; id: string };
+const cursorDe = (o: Order | undefined): OrderCursor | null =>
+  o ? { createdTs: Number(o.createdTs) || 0, id: o.id } : null;
 
 /**
- * Pedidos más recientes en tiempo real (solo los últimos ORDERS_PAGE_SIZE, no toda la colección).
+ * Pedidos más recientes (los últimos ORDERS_PAGE_SIZE), actualizados cada 15 segundos.
  * `removedIds`: pedidos borrados de verdad (no los que solo salieron de la ventana por llegar uno nuevo).
  */
 export function subscribeOrders(
   onData: (orders: Order[], info: { cursor: OrderCursor | null; full: boolean; removedIds: string[] }) => void,
   onError: (err: unknown) => void
 ) {
-  const path = 'orders';
-  const q = query(collection(db, path), orderBy('createdTs', 'desc'), limit(ORDERS_PAGE_SIZE));
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const list = snapshot.docs.map((d) => d.data() as Order);
-      const last = snapshot.docs[snapshot.docs.length - 1];
-      const full = snapshot.size >= ORDERS_PAGE_SIZE;
-      const lastTs = last ? Number(last.get('createdTs')) || 0 : 0;
-      const removedIds = snapshot
-        .docChanges()
-        .filter((c) => c.type === 'removed')
-        .filter((c) => !full || (Number(c.doc.get('createdTs')) || 0) > lastTs)
-        .map((c) => c.doc.id);
-      onData(list, { cursor: last ?? null, full, removedIds });
+  let previos: Order[] = [];
+  return sondear(
+    async () => (await api<{ orders: Order[] }>(`/admin/pedidos?limit=${ORDERS_PAGE_SIZE}`)).data?.orders ?? [],
+    15000,
+    (list) => {
+      const full = list.length >= ORDERS_PAGE_SIZE;
+      const lastTs = Number(list[list.length - 1]?.createdTs) || 0;
+      const ids = new Set(list.map((o) => o.id));
+      const removedIds = previos
+        .filter((o) => !ids.has(o.id))
+        .filter((o) => !full || (Number(o.createdTs) || 0) > lastTs)
+        .map((o) => o.id);
+      previos = list;
+      onData(list, { cursor: cursorDe(list[list.length - 1]), full, removedIds });
     },
-    (error) => {
-      handleFirestoreError(error, OperationType.LIST, path, false);
-      onError(error);
-    }
+    onError
   );
 }
 
-/** Siguiente página de pedidos más antiguos (lectura única, se cobra solo esta página). */
+/** Siguiente página de pedidos más antiguos. */
 export async function fetchOlderOrders(
   cursor: OrderCursor | null
 ): Promise<{ orders: Order[]; cursor: OrderCursor | null; hasMore: boolean }> {
-  const path = 'orders';
-  try {
-    const snap = await getDocs(
-      cursor
-        ? query(collection(db, path), orderBy('createdTs', 'desc'), startAfter(cursor), limit(ORDERS_PAGE_SIZE))
-        : query(collection(db, path), orderBy('createdTs', 'desc'), limit(ORDERS_PAGE_SIZE))
-    );
-    return {
-      orders: snap.docs.map((d) => d.data() as Order),
-      cursor: snap.docs[snap.docs.length - 1] ?? cursor,
-      hasMore: snap.size >= ORDERS_PAGE_SIZE,
-    };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path, false);
-    throw error;
-  }
+  const q = cursor
+    ? `?limit=${ORDERS_PAGE_SIZE}&antesTs=${encodeURIComponent(cursor.createdTs)}&antesId=${encodeURIComponent(cursor.id)}`
+    : `?limit=${ORDERS_PAGE_SIZE}`;
+  const orders = (await api<{ orders: Order[] }>(`/admin/pedidos${q}`)).data?.orders ?? [];
+  return {
+    orders,
+    cursor: cursorDe(orders[orders.length - 1]) ?? cursor,
+    hasMore: orders.length >= ORDERS_PAGE_SIZE,
+  };
 }
 
 export interface OrderStats {
@@ -659,64 +534,26 @@ export interface OrderStats {
   pending: number;
 }
 
-/** Totales de todos los pedidos con consultas de agregación (1 lectura por cada 1000 pedidos). */
+/** Totales de todos los pedidos (los calcula MySQL). */
 export async function fetchOrderStats(): Promise<OrderStats> {
-  const col = collection(db, 'orders');
-  const [all, valid, pending] = await Promise.all([
-    getCountFromServer(col),
-    getAggregateFromServer(query(col, where('status', '!=', 'Cancelado')), { n: count(), revenue: sum('totalCop') }),
-    getCountFromServer(query(col, where('status', 'not-in', ['Entregado', 'Cancelado']))),
-  ]);
-  return {
-    total: all.data().count,
-    validCount: valid.data().n,
-    revenue: Number(valid.data().revenue) || 0,
-    pending: pending.data().count,
-  };
+  const d = (await api<OrderStats>('/admin/pedidos/resumen')).data;
+  return { total: d?.total ?? 0, validCount: d?.validCount ?? 0, revenue: d?.revenue ?? 0, pending: d?.pending ?? 0 };
 }
 
-/**
- * Pedidos antiguos sin marca de tiempo (createdTs) no aparecen en la consulta ordenada.
- * Se comparan dos conteos (muy baratos) y solo si faltan se completan una única vez.
- */
-export async function backfillOrderTimestamps(parseDate: (createdAt: string) => number): Promise<number> {
-  const col = collection(db, 'orders');
-  const [all, stamped] = await Promise.all([
-    getCountFromServer(col),
-    getCountFromServer(query(col, orderBy('createdTs'))),
-  ]);
-  if (all.data().count === stamped.data().count) return 0;
-  const snap = await getDocsFromServer(col);
-  const missing = snap.docs.filter((d) => typeof d.get('createdTs') !== 'number');
-  // Orden estable dentro del mismo día: se suma un desfase pequeño según el número del pedido
-  let fixed = 0;
-  for (let start = 0; start < missing.length; start += 400) {
-    const batch = writeBatch(db);
-    missing.slice(start, start + 400).forEach((d, i) => {
-      const ts = parseDate(String(d.get('createdAt') || '')) || Date.UTC(2025, 0, 1);
-      batch.update(d.ref, { createdTs: ts + ((start + i) % 1000) });
-    });
-    await batch.commit();
-    fixed += Math.min(400, missing.length - start);
-  }
-  return fixed;
+/** En MySQL todos los pedidos ya tienen marca de tiempo: no hay nada que completar. */
+export async function backfillOrderTimestamps(_parseDate: (createdAt: string) => number): Promise<number> {
+  return 0;
 }
 
 export function subscribeReservations(
   onData: (reservations: DropReservation[]) => void,
   onError: (err: unknown) => void
 ) {
-  const path = 'reservations';
-  return onSnapshot(
-    collection(db, path),
-    (snapshot) => {
-      const list = snapshot.docs.map((d) => d.data() as DropReservation);
-      onData(list);
-    },
-    (error) => {
-      handleFirestoreError(error, OperationType.LIST, path, false);
-      onError(error);
-    }
+  return sondear(
+    async () => (await api<{ reservations: DropReservation[] }>('/admin/reservas')).data?.reservations ?? [],
+    30000,
+    onData,
+    onError
   );
 }
 
@@ -789,11 +626,6 @@ function sanitizeSneakerForFirestore(product: Sneaker): Record<string, unknown> 
 /* producto. El admin lo regenera al cambiar productos.                */
 /* ------------------------------------------------------------------ */
 
-const CATALOG_COLLECTION = 'catalog';
-const CATALOG_META_ID = 'meta';
-// Firestore admite 1 MiB por documento; se deja margen
-const CATALOG_PART_MAX_BYTES = 650 * 1024;
-
 export interface CatalogMeta {
   parts: number;
   hashes: string[];
@@ -809,27 +641,6 @@ function hashString(value: string): string {
     h = Math.imul(h, 0x01000193);
   }
   return (h >>> 0).toString(16).padStart(8, '0');
-}
-
-const textEncoder = new TextEncoder();
-
-function buildCatalogParts(products: Sneaker[]): Record<string, unknown>[][] {
-  const parts: Record<string, unknown>[][] = [];
-  let current: Record<string, unknown>[] = [];
-  let currentBytes = 0;
-  products.forEach((p) => {
-    const item = sanitizeSneakerForFirestore(p);
-    const bytes = textEncoder.encode(JSON.stringify(item)).length + 64;
-    if (current.length > 0 && currentBytes + bytes > CATALOG_PART_MAX_BYTES) {
-      parts.push(current);
-      current = [];
-      currentBytes = 0;
-    }
-    current.push(item);
-    currentBytes += bytes;
-  });
-  if (current.length > 0) parts.push(current);
-  return parts;
 }
 
 /** JSON con claves ordenadas: igual para el mismo contenido sin importar el orden de las claves. */
@@ -852,153 +663,81 @@ export function catalogSignature(products: Sneaker[]): string {
 }
 
 /**
- * Publica el catálogo empaquetado. Solo escribe las partes que cambiaron
- * (editar 1 producto = 1 o 2 escrituras).
+ * Publica el catálogo que ve la tienda (lista completa en el orden del admin).
+ * Si la firma no cambió, no envía nada.
  */
 export async function publishCatalogSnapshot(products: Sneaker[]): Promise<CatalogMeta> {
-  const metaRef = doc(db, CATALOG_COLLECTION, CATALOG_META_ID);
-  const previousSnap = await getDoc(metaRef);
-  const previous = previousSnap.exists() ? (previousSnap.data() as CatalogMeta) : null;
-
-  const parts = buildCatalogParts(products);
-  const hashes = parts.map((items) => hashString(stableStringify(items)));
-  // Nada cambió: no se escribe nada (ni siquiera meta), así la tienda no relee
-  if (
-    previous &&
-    previous.parts === parts.length &&
-    hashes.every((h, i) => previous.hashes?.[i] === h)
-  ) {
-    return previous;
+  const items = products.map((p) => sanitizeSneakerForFirestore(p));
+  const hash = hashString(stableStringify(items));
+  const actual = (await api<{ hash: string | null; count: number; updatedAt: string | null }>('/admin/catalogo/firma')).data;
+  if (actual?.hash === hash) {
+    return { parts: 1, hashes: [hash], count: actual.count, updatedAt: actual.updatedAt ?? '' };
   }
-  const batch = writeBatch(db);
-  parts.forEach((items, i) => {
-    if (previous?.hashes?.[i] !== hashes[i]) {
-      batch.set(doc(db, CATALOG_COLLECTION, `part-${i}`), { index: i, hash: hashes[i], products: items });
-    }
-  });
-  for (let i = parts.length; i < (previous?.parts ?? 0); i++) {
-    batch.delete(doc(db, CATALOG_COLLECTION, `part-${i}`));
-  }
-  const meta: CatalogMeta = {
-    parts: parts.length,
-    hashes,
-    count: products.length,
-    updatedAt: new Date().toISOString(),
-  };
-  batch.set(metaRef, meta);
-  try {
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, CATALOG_COLLECTION);
-  }
-  return meta;
+  const r = await api<CatalogMeta>('/admin/catalogo', { method: 'PUT', body: { products: items, hash } });
+  return r.data ?? { parts: 1, hashes: [hash], count: items.length, updatedAt: new Date().toISOString() };
 }
 
 /**
- * Tienda: escucha solo el documento meta; cuando cambia, lee las partes que cambiaron.
- * onData(null) significa que aún no hay catálogo empaquetado.
+ * Tienda: lee el catálogo publicado y vuelve a mirar cada minuto (solo descarga si cambió).
+ * onData(null) significa que aún no hay catálogo publicado.
  */
 export function subscribeCatalogSnapshot(
   onData: (products: Sneaker[] | null) => void,
   onError: (err: unknown) => void
 ) {
-  const cache = new Map<number, { hash: string; products: Sneaker[] }>();
-  let version = 0;
-  return onSnapshot(
-    doc(db, CATALOG_COLLECTION, CATALOG_META_ID),
-    async (snap) => {
-      const current = ++version;
-      if (!snap.exists()) {
-        onData(null);
-        return;
+  let etag = '';
+  let primera = true;
+  return sondear<Sneaker[] | null>(
+    async () => {
+      const r = await api<{ products: Sneaker[] | null }>('/catalogo', {
+        sinSesion: true,
+        headers: etag ? { 'If-None-Match': etag } : {},
+      });
+      if (r.status === 304) return undefined; // sin cambios
+      if (r.status === 404) {
+        if (!primera && etag === '') return undefined;
+        primera = false;
+        etag = '';
+        return null;
       }
-      const meta = snap.data() as CatalogMeta;
-      try {
-        const lists = await Promise.all(
-          Array.from({ length: meta.parts }, async (_, i) => {
-            const cached = cache.get(i);
-            if (cached && cached.hash === meta.hashes[i]) return cached.products;
-            const partRef = doc(db, CATALOG_COLLECTION, `part-${i}`);
-            // Si la parte guardada en este navegador sigue vigente, se usa sin leer del servidor
-            let partSnap = null;
-            try {
-              const local = await getDocFromCache(partRef);
-              if (local.exists() && local.data().hash === meta.hashes[i]) partSnap = local;
-            } catch {
-              // No está en caché
-            }
-            if (!partSnap) partSnap = await getDoc(partRef);
-            const items = partSnap.exists()
-              ? ((partSnap.data().products ?? []) as Sneaker[])
-              : [];
-            cache.set(i, { hash: meta.hashes[i], products: items });
-            return items;
-          })
-        );
-        if (current === version) onData(lists.flat());
-      } catch (error) {
-        handleFirestoreError(error, OperationType.GET, CATALOG_COLLECTION, false);
-        onError(error);
-      }
+      primera = false;
+      etag = r.headers.get('ETag') ?? '';
+      return r.data?.products ?? [];
     },
-    (error) => {
-      handleFirestoreError(error, OperationType.GET, `${CATALOG_COLLECTION}/${CATALOG_META_ID}`, false);
-      onError(error);
-    }
+    60000,
+    onData,
+    onError
   );
 }
 
-/** Lectura completa de la colección (1 lectura por producto). Solo bajo demanda desde el admin. */
+/** Todos los productos guardados (bajo demanda desde el admin). */
 export async function fetchAllProductsFromServer(): Promise<Sneaker[]> {
-  const snap = await getDocsFromServer(collection(db, 'products'));
-  return snap.docs.map((d) => d.data() as Sneaker);
+  return (await api<{ products: Sneaker[] }>('/admin/productos')).data?.products ?? [];
 }
 
 export async function saveProductToFirestore(product: Sneaker): Promise<void> {
   const payload = sanitizeSneakerForFirestore(product);
-  const safeId = String(payload.id);
-  const path = `products/${safeId}`;
-  try {
-    await setDoc(doc(db, 'products', safeId), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
+  await api(`/admin/productos/${encodeURIComponent(String(payload.id))}`, { method: 'PUT', body: payload });
 }
 
 export async function deleteProductFromFirestore(productId: string): Promise<void> {
-  const path = `products/${productId}`;
-  try {
-    await deleteDoc(doc(db, 'products', productId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
+  await api(`/admin/productos/${encodeURIComponent(productId)}`, { method: 'DELETE' });
 }
 
-// Firestore admite máximo 500 escrituras por lote; usamos lotes más pequeños
-// para poder guardar catálogos de 500, 1.000 o más productos.
+// Se envían por lotes para poder guardar catálogos de 500, 1.000 o más productos.
 export const PRODUCT_BATCH_SIZE = 250;
 
 export async function seedProductsToFirestore(
   products: Sneaker[],
   onProgress?: (saved: number, total: number) => void
 ): Promise<void> {
-  const path = 'products';
   const total = products.length;
   let saved = 0;
-  try {
-    for (let start = 0; start < total; start += PRODUCT_BATCH_SIZE) {
-      const chunk = products.slice(start, start + PRODUCT_BATCH_SIZE);
-      const batch = writeBatch(db);
-      chunk.forEach((p) => {
-        const payload = sanitizeSneakerForFirestore(p);
-        batch.set(doc(db, 'products', String(payload.id)), payload);
-      });
-      await batch.commit();
-      saved += chunk.length;
-      onProgress?.(saved, total);
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+  for (let start = 0; start < total; start += PRODUCT_BATCH_SIZE) {
+    const chunk = products.slice(start, start + PRODUCT_BATCH_SIZE).map((p) => sanitizeSneakerForFirestore(p));
+    await api('/admin/productos/lote', { method: 'POST', body: { products: chunk } });
+    saved += chunk.length;
+    onProgress?.(saved, total);
   }
 }
 
@@ -1030,14 +769,9 @@ export async function notifyNewOrder(orderId: string, reason: 'comprobante' = 'c
 }
 
 export async function saveOrderToFirestore(order: Order): Promise<void> {
-  const path = `orders/${order.id}`;
-  try {
-    const base = { ...order, createdTs: order.createdTs || Date.now() };
-    const payload = auth.currentUser?.uid ? { ...base, userId: auth.currentUser.uid } : base;
-    await setDoc(doc(db, 'orders', order.id), stripUndefined(payload));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
+  const base = { ...order, createdTs: order.createdTs || Date.now() };
+  const payload = auth.currentUser?.uid ? { ...base, userId: auth.currentUser.uid } : base;
+  await api('/pedidos', { method: 'POST', body: stripUndefined(payload) });
 }
 
 /**
@@ -1078,11 +812,10 @@ export async function uploadPaymentProof(
 
   onStage?.('saving');
   const uploadedAt = new Date().toISOString();
-  try {
-    await updateDoc(doc(db, 'orders', orderId), { paymentProofUrl: url, paymentProofAt: uploadedAt });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `orders/${orderId}`);
-  }
+  await api(`/pedidos/${encodeURIComponent(orderId)}/comprobante`, {
+    method: 'PATCH',
+    body: { paymentProofUrl: url, paymentProofAt: uploadedAt },
+  });
   // Correo a la tienda: el pedido ya tiene comprobante
   void notifyNewOrder(orderId, 'comprobante');
   return { url, uploadedAt, originalBytes: stats.originalBytes, compressedBytes: stats.compressedBytes };
@@ -1090,12 +823,7 @@ export async function uploadPaymentProof(
 
 /** Elimina el pedido (solo admin) y, si tiene, la foto del comprobante. */
 export async function deleteOrderFromFirestore(order: Pick<Order, 'id' | 'paymentProofUrl'>): Promise<void> {
-  const path = `orders/${order.id}`;
-  try {
-    await deleteDoc(doc(db, 'orders', order.id));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
+  await api(`/admin/pedidos/${encodeURIComponent(order.id)}`, { method: 'DELETE' });
   if (order.paymentProofUrl && isStorageUrl(order.paymentProofUrl)) {
     try {
       await deleteObject(ref(storage, order.paymentProofUrl));
@@ -1109,58 +837,31 @@ export async function updateOrderStatusInFirestore(
   orderId: string,
   status: OrderStatus
 ): Promise<void> {
-  const path = `orders/${orderId}`;
-  try {
-    await updateDoc(doc(db, 'orders', orderId), { status });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
+  await api(`/admin/pedidos/${encodeURIComponent(orderId)}`, { method: 'PATCH', body: { status } });
 }
 
 export async function saveReservationToFirestore(
   reservation: DropReservation
 ): Promise<void> {
-  const path = `reservations/${reservation.id}`;
-  try {
-    const payload = auth.currentUser?.uid
-      ? { ...reservation, userId: auth.currentUser.uid }
-      : { ...reservation };
-    await setDoc(doc(db, 'reservations', reservation.id), stripUndefined(payload));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
+  const payload = auth.currentUser?.uid ? { ...reservation, userId: auth.currentUser.uid } : { ...reservation };
+  await api('/reservas', { method: 'POST', body: stripUndefined(payload) });
 }
 
 export async function updateReservationStatusInFirestore(
   reservationId: string,
   status: ReservationStatus
 ): Promise<void> {
-  const path = `reservations/${reservationId}`;
-  try {
-    await updateDoc(doc(db, 'reservations', reservationId), { status });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
+  await api(`/admin/reservas/${encodeURIComponent(reservationId)}`, { method: 'PATCH', body: { status } });
 }
 
 export async function deleteReservationFromFirestore(
   reservationId: string
 ): Promise<void> {
-  const path = `reservations/${reservationId}`;
-  try {
-    await deleteDoc(doc(db, 'reservations', reservationId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
+  await api(`/admin/reservas/${encodeURIComponent(reservationId)}`, { method: 'DELETE' });
 }
 
 export async function saveSettingsToFirestore(settings: StoreSettings): Promise<void> {
-  const path = 'settings/store';
-  try {
-    await setDoc(doc(db, 'settings', 'store'), stripUndefined({ ...settings }));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
+  await api('/admin/ajustes/tienda', { method: 'PUT', body: stripUndefined({ ...settings }) });
 }
 
 const ALLOWED_IMAGE_MIME_TYPES = new Set([

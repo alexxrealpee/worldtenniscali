@@ -153,7 +153,7 @@ function fs_get_doc(string $path): ?array
 }
 
 /**
- * Precios reales desde el catálogo público de la tienda (Firestore: catalog/meta + catalog/part-N).
+ * Precios reales desde el catálogo publicado de la tienda (MySQL, vía /api/catalogo del servidor Node).
  * Se guarda en caché 5 minutos. Devuelve [id => producto].
  */
 function addi_catalog(): array
@@ -163,24 +163,23 @@ function addi_catalog(): array
         $data = json_decode((string) file_get_contents($cache), true);
         if (is_array($data) && $data) return $data;
     }
-    $meta = fs_get_doc('catalog/meta');
-    if (!$meta || empty($meta['parts'])) {
+    $url = rtrim((string) addi_config()['store_url'], '/') . '/api/catalogo';
+    [$status, , $body] = addi_http('GET', $url, ['Accept: application/json']);
+    $cat = json_decode($body, true);
+    if ($status !== 200 || !is_array($cat['products'] ?? null)) {
         throw new RuntimeException('No se pudo leer el catálogo de la tienda.');
     }
     $byId = [];
-    for ($i = 0; $i < (int) $meta['parts']; $i++) {
-        $part = fs_get_doc('catalog/part-' . $i);
-        foreach (($part['products'] ?? []) as $p) {
-            if (!empty($p['id'])) {
-                $byId[$p['id']] = [
-                    'id' => $p['id'],
-                    'sku' => $p['sku'] ?? $p['id'],
-                    'name' => $p['name'] ?? 'Producto',
-                    'brand' => $p['brand'] ?? '',
-                    'priceCop' => (int) ($p['priceCop'] ?? 0),
-                    'image' => $p['thumbnail'] ?? ($p['image'] ?? ''),
-                ];
-            }
+    foreach ($cat['products'] as $p) {
+        if (!empty($p['id'])) {
+            $byId[$p['id']] = [
+                'id' => $p['id'],
+                'sku' => $p['sku'] ?? $p['id'],
+                'name' => $p['name'] ?? 'Producto',
+                'brand' => $p['brand'] ?? '',
+                'priceCop' => (int) ($p['priceCop'] ?? 0),
+                'image' => $p['thumbnail'] ?? ($p['image'] ?? ''),
+            ];
         }
     }
     if (!$byId) throw new RuntimeException('El catálogo está vacío.');

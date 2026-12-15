@@ -3,6 +3,8 @@ import express from 'express';
 import type { Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
+// Datos en MySQL de Hostinger (antes Firestore). Archivo .mjs para que Node lo cargue tal cual.
+import { crearTablas, dbConfigurada, rutasDatos } from './server/datos.mjs';
 
 const PORT = Number(process.env.PORT) || 3000;
 const ADMIN_EMAILS = ['alexxrealpee@gmail.com', 'worldtenniscolombia@gmail.com', 'toroluis0423@gmail.com'];
@@ -121,6 +123,16 @@ async function verifyAdminRequest(req: Request): Promise<VerifiedAdmin | null> {
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '8mb' }));
+
+  // API de datos (productos, pedidos, reservas, clientes, ajustes) en MySQL
+  app.use('/api', rutasDatos({ apiKey: FIREBASE_API_KEY }));
+  if (dbConfigurada()) {
+    crearTablas()
+      .then(() => console.log('[mysql] Tablas listas'))
+      .catch((e) => console.error('[mysql] No se pudo preparar la base de datos:', e?.message));
+  } else {
+    console.warn('[mysql] Falta DB_NAME / DB_USER: la API de datos responde 503 hasta configurarlas');
+  }
 
   // Servir imágenes subidas localmente desde Node en /uploads
   app.use(

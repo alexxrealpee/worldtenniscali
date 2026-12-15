@@ -1,5 +1,6 @@
 import { OrderShippingDialog } from './OrderShippingDialog';
 import { MetaIntegrationPanel } from './MetaIntegrationPanel';
+import { MigracionMySQLPanel } from './MigracionMySQLPanel';
 import { ImageManagerPanel } from './ImageManagerPanel';
 import { INVENTORY_PAGE_SIZES, readAdminRoute, writeAdminRoute } from '../utils/adminRoute';
 import { ADDI_FINAL_FAIL, AddiStatus, fetchAddiStatus } from '../lib/addi';
@@ -848,38 +849,13 @@ export function AdminPanelView({
             <div className="bg-[#ba1a1a]/10 border-[1.5px] border-[#ba1a1a] rounded-xl p-4 text-xs text-black space-y-3">
               <div className="space-y-1">
                 <div className="font-bold text-[#ba1a1a]">
-                  Aviso de Firestore ({firebaseProjectId})
+                  Aviso de la base de datos (MySQL)
                 </div>
                 <p className="text-[#3A3A3A]">
-                  {firestoreSyncError} — Publica el archivo <code className="font-mono font-bold text-black">firestore.rules</code> en Firebase Console → Firestore Database → Rules para activar la lectura y escritura en la nube.
+                  {firestoreSyncError} — Revisa que las variables DB_HOST, DB_NAME, DB_USER y DB_PASSWORD estén en Hostinger y que hayas entrado con un correo de administrador.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(firestoreRulesText);
-                      setCopiedRules(true);
-                      window.setTimeout(() => setCopiedRules(false), 2500);
-                    } catch {
-                      // Clipboard blocked by browser policy
-                    }
-                  }}
-                  className="h-9 px-3.5 rounded-lg border border-black bg-[#00FF00] text-black font-display text-[11px] font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer hover:bg-black hover:text-[#00FF00] transition-colors"
-                >
-                  {copiedRules ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedRules ? '¡Reglas Copiadas!' : 'Copiar firestore.rules'}</span>
-                </button>
-                <a
-                  href={`https://console.firebase.google.com/project/${firebaseProjectId}/firestore/rules`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="h-9 px-3.5 rounded-lg border border-black bg-white text-black font-display text-[11px] font-bold uppercase inline-flex items-center gap-1.5 hover:bg-[#F5F5F5]"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Abrir Firebase Console → Rules</span>
-                </a>
                 {onRetryFirestoreSync && (
                   <button
                     type="button"
@@ -1990,6 +1966,7 @@ export function AdminPanelView({
           {/* ==================== 5. CONFIGURACIÓN TIENDA ==================== */}
           {section === 'configuracion' && (
             <div className="space-y-6 max-w-3xl">
+              <MigracionMySQLPanel />
               <form
                 onSubmit={handleSaveSettingsSubmit}
                 className="bg-white border border-[#E5E5E5] rounded-xl p-6 space-y-5"

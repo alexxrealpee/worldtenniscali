@@ -1,6 +1,7 @@
 <?php
 // Catálogo de productos para Meta Commerce Manager (Facebook / Instagram Shopping).
 // URL para el feed programado: https://worldtenniscali.com/api/meta/catalog.php
+// Lee el catálogo de la tienda desde /api/catalogo (base de datos MySQL).
 declare(strict_types=1);
 
 const META_PROJECT = 'worldtenniscali-551d9';
@@ -73,13 +74,13 @@ if (is_file(META_CACHE) && filemtime(META_CACHE) > time() - META_CACHE_TTL && !i
     exit;
 }
 
-$meta = meta_doc('catalog/meta');
-if (!$meta || empty($meta['parts'])) meta_fail('Catálogo no disponible por ahora.');
+// Catálogo publicado de la tienda (MySQL, servido por el servidor Node en /api/catalogo)
+$cat = meta_get(META_STORE_URL . '/api/catalogo');
+if (!$cat || !is_array($cat['products'] ?? null)) meta_fail('Catálogo no disponible por ahora.');
 
 $rows = [implode(',', ['id', 'title', 'description', 'availability', 'condition', 'price', 'sale_price', 'link', 'image_link', 'additional_image_link', 'brand', 'google_product_category', 'gender', 'item_group_id'])];
-for ($i = 0; $i < (int) $meta['parts']; $i++) {
-    $part = meta_doc('catalog/part-' . $i);
-    foreach (($part['products'] ?? []) as $p) {
+{
+    foreach ($cat['products'] as $p) {
         $price = (int) ($p['priceCop'] ?? 0);
         if ($price <= 0 || empty($p['id'])) continue;
         $regular = (int) ($p['originalPriceCop'] ?? 0);

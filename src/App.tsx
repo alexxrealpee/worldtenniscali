@@ -420,24 +420,8 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [products, isAdminUser, cloudProductsLoaded]);
 
-  useEffect(() => {
-    if (!authReady || !firebaseUser || !isAdminUser || !emailVerifiedState) return;
-    if (!cloudProductsLoaded || cloudProductIds.size > 0 || autoSeedAttemptedRef.current) return;
-
-    autoSeedAttemptedRef.current = true;
-    const initialToSeed = SNEAKERS.reduce<Sneaker[]>(
-      (acc, item) => (acc.some((x) => x.id === item.id) ? acc : [...acc, item]),
-      [...products]
-    );
-    void seedProductsToFirestore(initialToSeed)
-      .then(() => {
-        setFirestoreSyncError(null);
-        showToast(`${initialToSeed.length} productos de la página agregados a Firebase`);
-      })
-      .catch((err) => {
-        setFirestoreSyncError(err instanceof Error ? err.message : String(err));
-      });
-  }, [authReady, firebaseUser, isAdminUser, emailVerifiedState, cloudProductsLoaded, cloudProductIds, products]);
+  // (Antes, si la nube estaba vacía, se subían solos los productos de ejemplo. Con MySQL se quitó:
+  //  la base nueva se llena con "Copiar datos de Firebase a MySQL" en Configuración.)
 
   // Lecturas por sección: cada página lee de Firebase solo lo que muestra, cuando se abre
   const needAdminOrders =
