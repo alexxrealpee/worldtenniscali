@@ -1,6 +1,6 @@
 <?php
 // Correo con el enlace para crear o recuperar la contraseña.
-// Solo lo puede pedir el servidor de la tienda (Node), con la clave interna que se crea en cada despliegue.
+// Antes de enviar confirma con la tienda que el enlace existe (no usa claves compartidas).
 declare(strict_types=1);
 
 const CLAVE_FROM = 'pedidos@worldtenniscali.com'; // mismo remitente que los avisos de pedidos (ya funciona en Hostinger)
@@ -18,11 +18,6 @@ function clave_out(int $code, array $body): void
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') clave_out(405, ['ok' => false]);
 
-$archivo = __DIR__ . '/clave-interna.php';
-$clave = is_file($archivo) ? (string) (require $archivo) : '';
-$recibida = (string) ($_SERVER['HTTP_X_CLAVE_INTERNA'] ?? '');
-if ($clave === '' || strlen($clave) < 32 || !hash_equals($clave, $recibida)) clave_out(401, ['ok' => false]);
-
 $in = json_decode((string) file_get_contents('php://input'), true);
 $email = filter_var((string) ($in['email'] ?? ''), FILTER_VALIDATE_EMAIL);
 $enlace = (string) ($in['enlace'] ?? '');
@@ -30,6 +25,22 @@ $nueva = !empty($in['nueva']);
 if (!$email || !preg_match('#^https://worldtenniscali\.com/\#nueva-clave/[A-Za-z0-9_-]{20,80}$#', $enlace)) {
     clave_out(400, ['ok' => false]);
 }
+
+// Solo se envía si la tienda confirma que creó este enlace para este correo (una sola vez)
+$token = substr($enlace, strrpos($enlace, '/') + 1);
+$base = getenv('CORREO_TIENDA_URL') ?: 'https://worldtenniscali.com';
+$ch = curl_init($base . '/api/cuenta/correo-valido');
+curl_setopt_array($ch, [
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_TIMEOUT => 15,
+    CURLOPT_POST => true,
+    CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Accept: application/json'],
+    CURLOPT_POSTFIELDS => json_encode(['token' => $token, 'email' => $email]),
+]);
+curl_exec($ch);
+$status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+curl_close($ch);
+if ($status !== 200) clave_out(403, ['ok' => false, 'error' => 'enlace no confirmado']);
 
 $e = static fn($s) => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
 $titulo = $nueva ? 'Crea tu contraseña de WORLDTENNISCALI' : 'Recupera tu contraseña de WORLDTENNISCALI';

@@ -1,20 +1,8 @@
 // Se ejecuta después de "vite build" (también en Hostinger).
 // Crea dist/api/addi/config.php con las variables de entorno de Hostinger,
 // así las credenciales de Addi nunca se guardan en GitHub.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-
-// Clave interna nueva en cada despliegue: la usan el servidor Node y el PHP de correos
-// para que nadie más pueda pedir que se envíen correos de contraseña.
-{
-  const destino = path.resolve('dist/api/notify/clave-interna.php');
-  if (fs.existsSync(path.dirname(destino))) {
-    const clave = crypto.randomBytes(32).toString('base64url');
-    fs.writeFileSync(destino, `<?php\n// Generado en el despliegue. No editar.\nreturn '${clave}';\n`, { mode: 0o640 });
-    console.log('[correo] clave interna creada.');
-  }
-}
 
 const env = (...names) => {
   for (const n of names) {

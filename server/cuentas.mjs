@@ -8,8 +8,6 @@
 // - Los correos de administrador y los de clientes que ya existían NO se pueden registrar directo:
 //   tienen que confirmar el correo con el enlace (así nadie se apropia de una cuenta ajena).
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import { promisify } from 'node:util';
 
 const scrypt = promisify(crypto.scrypt);
@@ -59,6 +57,11 @@ export async function crearTablasCuentas(db) {
     usado TINYINT(1) NOT NULL DEFAULT 0,
     KEY idx_email (email)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  try {
+    await db.query('ALTER TABLE recuperaciones ADD COLUMN aviso TINYINT(1) NOT NULL DEFAULT 0');
+  } catch {
+    // ya existe
+  }
 }
 
 // ---------------------------------------------------------------- cookies
@@ -79,30 +82,18 @@ function ponerCookie(req, res, valor, maxAgeSeg) {
 }
 
 // ---------------------------------------------------------------- correo (lo envía PHP con mail())
-// El servidor Node y el PHP comparten una clave que se genera en cada despliegue (scripts/write-addi-config.mjs)
-// en dist/api/notify/clave-interna.php. Node la lee de ese archivo.
-function claveInterna() {
-  try {
-    const txt = fs.readFileSync(path.resolve(process.cwd(), 'dist', 'api', 'notify', 'clave-interna.php'), 'utf8');
-    return txt.match(/'([A-Za-z0-9_-]{32,})'/)?.[1] ?? '';
-  } catch {
-    return '';
-  }
-}
+// PHP no confía en quien lo llama: antes de enviar, pregunta a esta tienda (/api/cuenta/correo-valido)
+// si el enlace existe, es de ese correo y aún no se avisó. Así nadie más puede mandar correos.
 async function enviarCorreoClave(email, enlace, esNueva) {
-  const clave = claveInterna();
   const url = process.env.CORREO_CLAVE_URL || 'https://worldtenniscali.com/api/notify/clave.php';
-  if (!clave) {
-    console.warn('[cuentas] Sin clave interna: no se puede enviar el correo de contraseña. Enlace:', enlace.replace(/#.*$/, '#…'));
-    return false;
-  }
   try {
     const r = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Clave-Interna': clave },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, enlace, nueva: esNueva }),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(25000),
     });
+    if (!r.ok) console.error('[cuentas] El correo de contraseña no salió. Respuesta PHP:', r.status, (await r.text()).slice(0, 200));
     return r.ok;
   } catch (e) {
     console.error('[cuentas] No se pudo enviar el correo:', e?.message);
@@ -290,6 +281,18 @@ export function crearCuentas({ db, adminEmails, tienda = 'https://worldtenniscal
       await enviarCorreoClave(email, enlace, !ya[0]?.clave_hash);
       // Misma respuesta exista o no la cuenta (no revela qué correos están registrados)
       res.json({ ok: true });
+    }));
+
+    // Lo llama clave.php antes de enviar: confirma el enlace una sola vez
+    r.post('/correo-valido', conErrores(async (req, res) => {
+      const token = String(req.body?.token || '');
+      const email = limpiaEmail(req.body?.email);
+      if (!token || !email) return res.status(400).json({ ok: false });
+      const [r2] = await db().query(
+        'UPDATE recuperaciones SET aviso = 1 WHERE token_hash = ? AND email = ? AND aviso = 0 AND usado = 0 AND expira > NOW()',
+        [sha(token), email]
+      );
+      res.status(r2.affectedRows === 1 ? 200 : 403).json({ ok: r2.affectedRows === 1 });
     }));
 
     r.post('/nueva-clave', conErrores(async (req, res) => {
