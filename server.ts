@@ -8,6 +8,7 @@ import path from 'path';
 import { ADMIN_EMAILS, crearTablas, db, dbConfigurada, rutasDatos } from './server/datos.mjs';
 import { crearCuentas, crearTablasCuentas } from './server/cuentas.mjs';
 import { crearTablasImagenes, rutasImagenes } from './server/imagenes.mjs';
+import { addiConfigurado, crearTablasAddi, rutasAddi } from './server/addi.mjs';
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT_DIR = process.cwd();
@@ -17,7 +18,15 @@ const UPLOADS_ROOT = path.resolve(ROOT_DIR, 'public', 'uploads');
 async function startServer() {
   const app = express();
   app.set('trust proxy', true);
-  app.use(express.json({ limit: '8mb' }));
+  app.use(
+    express.json({
+      limit: '8mb',
+      // Addi exige que su aviso se responda con el mismo cuerpo exacto
+      verify: (req, _res, buf) => {
+        if ((req as Request).originalUrl?.startsWith('/api/addi/notificacion')) (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+      },
+    })
+  );
 
   const cuentas = crearCuentas({ db, adminEmails: ADMIN_EMAILS });
   const sinDb = (_req: Request, res: Response, next: () => void) => {
@@ -28,6 +37,8 @@ async function startServer() {
     next();
   };
 
+  // Pago en cuotas con Addi (las credenciales solo las ve Node)
+  app.use('/api/addi', sinDb, rutasAddi());
   // Cuentas (correo y contraseña, invitados, recuperar contraseña)
   app.use('/api/cuenta', sinDb, cuentas.rutas(express));
   // Fotos y comprobantes (img.linnk.pro)
@@ -39,7 +50,8 @@ async function startServer() {
     crearTablas()
       .then(() => crearTablasCuentas(db()))
       .then(() => crearTablasImagenes(db()))
-      .then(() => console.log('[mysql] Tablas listas'))
+      .then(() => crearTablasAddi(db()))
+      .then(() => console.log(`[mysql] Tablas listas · Addi ${addiConfigurado() ? 'configurado' : 'SIN credenciales'}`))
       .catch((e) => console.error('[mysql] No se pudo preparar la base de datos:', e?.message));
   } else {
     console.warn('[mysql] Falta DB_NAME / DB_USER: la API responde 503 hasta configurarlas');

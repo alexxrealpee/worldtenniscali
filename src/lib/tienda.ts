@@ -625,12 +625,31 @@ export async function uploadPaymentProof(
   onStage?: (stage: 'compressing' | 'uploading' | 'saving', percent?: number) => void
 ): Promise<{ url: string; uploadedAt: string; originalBytes: number; compressedBytes: number }> {
   if (!auth.currentUser) throw new Error('Inicia sesión para subir el comprobante.');
-  if (!file.type.startsWith('image/')) throw new Error('El comprobante debe ser una imagen (foto o captura).');
+  // Algunos celulares entregan el archivo sin tipo, o en HEIC (iPhone, Samsung): se valida por nombre también
+  const nombre = (file as File).name || '';
+  const esHeic = /hei[cf]/i.test(file.type) || /\.(heic|heif)$/i.test(nombre);
+  // Sin tipo o "application/octet-stream": se intenta abrir como imagen igual
+  const tipoDesconocido = file.type === '' || file.type === 'application/octet-stream';
+  const pareceImagen =
+    file.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|avif|heic|heif|bmp)$/i.test(nombre) || tipoDesconocido;
+  if (!pareceImagen) throw new Error('El comprobante debe ser una imagen (foto o captura de pantalla).');
 
   onStage?.('compressing');
-  const { blob, mimeType, stats } = await compressImageBlob(file, IMAGE_PROFILES.receipt);
+  const tipoListo = /^image\/(jpeg|png|webp)$/.test(file.type);
+  let comprimida: Awaited<ReturnType<typeof compressImageBlob>>;
+  try {
+    // Si el formato no es JPG/PNG/WebP se convierte sí o sí (HEIC, sin tipo, GIF, AVIF…)
+    comprimida = await compressImageBlob(file, IMAGE_PROFILES.receipt, !tipoListo);
+  } catch {
+    throw new Error(
+      esHeic
+        ? 'Tu celular guardó la foto en formato HEIC y este navegador no la puede abrir. Toma una captura de pantalla del comprobante y súbela.'
+        : 'No pudimos abrir esa imagen. Toma una captura de pantalla del comprobante (JPG o PNG) y súbela.'
+    );
+  }
+  const { blob, mimeType, stats } = comprimida;
   if (!/^image\/(jpeg|png|webp)$/.test(mimeType)) {
-    throw new Error('Formato de imagen no compatible. Usa una foto JPG o PNG.');
+    throw new Error('Formato de imagen no compatible. Toma una captura de pantalla del comprobante y súbela.');
   }
   if (blob.size > 3 * 1024 * 1024) throw new Error('La imagen es demasiado pesada (máximo 3 MB).');
 
@@ -831,7 +850,9 @@ async function encodeToProfile(source: DecodedImage, profile: ImageProfile): Pro
 /** Comprime una imagen con el perfil dado. Si no logra bajar el peso, devuelve la original. */
 export async function compressImageBlob(
   input: Blob,
-  profile: ImageProfile = IMAGE_PROFILES.photo
+  profile: ImageProfile = IMAGE_PROFILES.photo,
+  /** Devuelve siempre la versión re-codificada (WebP/JPEG), aunque pese más que la original. */
+  forceEncode = false
 ): Promise<{ blob: Blob; mimeType: string; stats: ImageCompressionStats }> {
   const originalBytes = input.size;
   const unchanged = () => ({
@@ -844,7 +865,7 @@ export async function compressImageBlob(
   const source = await decodeImage(input);
   try {
     const compressed = await encodeToProfile(source, profile);
-    if (!compressed || compressed.size >= originalBytes) return unchanged();
+    if (!compressed || (!forceEncode && compressed.size >= originalBytes)) return unchanged();
     return {
       blob: compressed,
       mimeType: compressed.type,

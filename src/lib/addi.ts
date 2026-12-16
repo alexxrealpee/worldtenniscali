@@ -1,4 +1,4 @@
-/** Integración con Addi (pago en cuotas). El secreto vive solo en el servidor (public/api/addi). */
+/** Integración con Addi (pago en cuotas). Las credenciales viven solo en el servidor Node (server/addi.mjs). */
 export const ADDI_ALLY_SLUG = 'worldtennis13-ecommerce';
 const ADDI_API_BASE = '/api/addi';
 
@@ -40,7 +40,7 @@ export interface AddiApplicationInput {
 export async function createAddiApplication(input: AddiApplicationInput): Promise<string> {
   let r: Response;
   try {
-    r = await fetch(`${ADDI_API_BASE}/create.php`, {
+    r = await fetch(`${ADDI_API_BASE}/crear`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input),
@@ -62,7 +62,7 @@ export type AddiStatus = 'APPROVED' | 'PENDING' | 'REJECTED' | 'DECLINED' | 'ABA
 
 export async function fetchAddiStatus(orderId: string): Promise<AddiStatus> {
   try {
-    const r = await fetch(`${ADDI_API_BASE}/status.php?orderId=${encodeURIComponent(orderId)}`, { cache: 'no-store' });
+    const r = await fetch(`${ADDI_API_BASE}/estado?orderId=${encodeURIComponent(orderId)}`, { cache: 'no-store' });
     if (!r.ok) return 'UNKNOWN';
     const j = await r.json();
     return (String(j.status || 'UNKNOWN').toUpperCase() as AddiStatus);

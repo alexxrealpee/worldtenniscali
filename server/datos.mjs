@@ -531,3 +531,13 @@ export function rutasDatos({ verificar }) {
 
   return r;
 }
+
+// ---------------------------------------------------------------- para otros módulos (Addi)
+/** Productos del catálogo publicado (o, si no hay, de la tabla productos). */
+export async function productosParaPagos() {
+  const c = await leerAjuste('catalogo');
+  if (Array.isArray(c?.products) && c.products.length) return c.products;
+  const [rows] = await db().query('SELECT datos FROM productos');
+  return rows.map((x) => parse(x.datos, null)).filter(Boolean);
+}
+export { leerPedido };
